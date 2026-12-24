@@ -128,6 +128,8 @@ Mudança: o aceite passa a exigir, além da suíte e da métrica, a conferência
 
 O D das features subiu um pouco (de 0,20 ou 0,25 para 0,33): elas dependem de menos componentes, o que baixa o I, sem ganhar abstrações próprias. Continuam fora da zona de dor.
 
+O script de métrica recebeu um ajuste de arredondamento (o do `round()` do Python) enquanto esta etapa estava em andamento. A linha de base, o piloto (seção 7) e o resultado final foram medidos de novo com o script atualizado, sem nenhuma mudança nos números.
+
 Os seis critérios da seção 4 foram atendidos. O comportamento sob falha descrito em 8.3 continua valendo, assim como o `504` do relatório do mês pela borda, que esta etapa não se propõe a resolver.
 
 ## 10. Handoff para o agente de IA
