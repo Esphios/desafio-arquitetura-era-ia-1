@@ -123,8 +123,7 @@ def measure(root):
 
 
 def two_places(value):
-    cents = int(value * 100 + HALF)
-    return f"{cents // 100}.{cents % 100:02d}"
+    return f"{round(float(value), 2):.2f}"
 
 
 def to_csv(rows):
