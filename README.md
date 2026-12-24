@@ -27,7 +27,6 @@ Comando:
 curl -s -w ' [%{http_code} total=%{time_total}s]\n' -X POST localhost:8000/reports/topics \
   -H 'Content-Type: application/json' -d '{"start":"2026-08-01","end":"2026-08-31"}'
 curl -s "localhost:8090/admin/calls?last=100"   # repetir por cerca de 1 min
-docker compose restart app                      # ao terminar: sem isso, o laço segue chamando o provider
 ```
 
 Observado:
@@ -43,6 +42,8 @@ Observado:
   O custo usa os preços do `claude-fake-large`: US$ 3 por milhão de tokens de entrada e US$ 15 por milhão de saída.
 
 - São 5.000 tickets em lotes de 150, ou seja, 34 chamadas (número calculado a partir do código; a execução não foi acompanhada até o fim). Cada lote observado levou até 9,8 s.
+
+Ao terminar de observar, `docker compose restart app`: sem isso, o laço segue chamando o provider e suja os próximos cenários.
 
 Causa: `app/helpdesk/report.py`, linhas 13 a 22, chama o modelo lote a lote dentro da própria requisição, e nada interrompe o laço quando o cliente desiste. O lote é definido por `TICKETS_PER_CALL = 150` em `app/helpdesk/config.py`.
 
@@ -79,7 +80,7 @@ return response.content[0].text
 
 ### Dor 3: com um provider fora do ar ou travado, parte do helpdesk para
 
-Comando, repetido com `"provider":"anthropic"` e com `"provider":"openai","mode":"timeout"`:
+Comando, repetido com `"provider":"anthropic"` e com `"provider":"openai","mode":"timeout"`. No caso do `timeout`, espere cerca de 10 min e leia `/admin/calls` de novo antes do `reset`, para ver as tentativas seguintes:
 
 ```bash
 curl -s -X POST localhost:8090/admin/failures -H 'Content-Type: application/json' \
@@ -93,7 +94,6 @@ curl -s -o /dev/null -w 'reports/topics %{http_code} total=%{time_total}s\n' \
   -X POST localhost:8000/reports/topics -H 'Content-Type: application/json' \
   -d '{"start":"2026-08-01","end":"2026-08-02"}'
 curl -s "localhost:8090/admin/calls"
-curl -s -X POST localhost:8090/admin/reset
 ```
 
 Observado com `error_500` (F3 com o período de `2026-08-01` a `2026-08-02`):
@@ -180,3 +180,26 @@ Leva cerca de 1 min 30 s, quase todo em sugestões e relatório (o modelo simula
 |---|---|
 | `HELPDESK_URL` | `http://localhost:8000` |
 | `PROVIDER_ADMIN_URL` | `http://localhost:8090` |
+
+### Métrica de acoplamento
+
+O script `metrics/coupling.py` usa só a biblioteca padrão do Python 3.12 e recebe a pasta `app/helpdesk/` de qualquer checkout e o nome da medição. Ele grava `metrics/results/<nome>.csv` e `metrics/results/<nome>.svg`, ao lado do próprio script. Para medir uma tag, rode o script da sua branch sobre um checkout dela, a partir da raiz do repositório:
+
+```bash
+git worktree add ../v1 v1-coupled
+python3 metrics/coupling.py ../v1/app/helpdesk v1-coupled
+git worktree remove ../v1
+git diff --exit-code -- metrics/results   # sem diferença: a medição versionada foi reproduzida
+```
+
+Com `--fail-on-pain`, o script também lista os componentes na zona de dor (A < 0,5, I < 0,5 e D ≥ 0,5) e sai com código 1 se algum deles não estiver em `--except` (nomes separados por vírgula):
+
+```bash
+python3 metrics/coupling.py app/helpdesk local --out-dir /tmp/metrica --fail-on-pain --except schemas
+```
+
+Testes da métrica, que não precisam do ambiente no ar:
+
+```bash
+python3 -m unittest discover -s tests/metrics
+```
