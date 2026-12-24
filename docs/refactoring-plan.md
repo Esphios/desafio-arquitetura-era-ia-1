@@ -107,3 +107,44 @@ Mudança: o próximo passo migra `suggestion`, `report` e `extraction`, injeta o
 A suíte passou, mas o piloto mudou o comportamento sob falha: de 3 tentativas (padrão do SDK) para 1. O adaptador usa `max_retries=0` e o gateway está com `num_retries: 0`, porque retry, fallback e prazos pertencem à etapa de resiliência, que define o número de tentativas em um único lugar. Até lá, a `v2-decoupled` faz uma tentativa por chamada. Além disso, os modelos `mini` e `large` dão saídas iguais na classificação e no relatório.
 
 Mudança: o aceite passa a exigir, além da suíte e da métrica, a conferência em `/admin/calls` de provider e modelo das quatro features (`tests/gateway/`).
+
+## 9. Resultado final da `v2-decoupled`
+
+`metrics/results/v2-decoupled.csv` e `metrics/results/v2-decoupled.svg`:
+
+| Componente | `v1-coupled`: D | `v2-decoupled`: Ca, Ce, I, A, D | Zona de dor |
+|---|---|---|---|
+| `adapters.gateway` | não existia | 1, 1, 0,50, 0,00, 0,50 | não |
+| `classification` | 0,25 | 1, 2, 0,67, 0,00, 0,33 | não |
+| `config` | 1,00 | removido | |
+| `extraction` | 0,25 | 1, 2, 0,67, 0,00, 0,33 | não |
+| `llm` | 0,80 | removido | |
+| `main` | 0,00 | 0, 7, 1,00, 0,00, 0,00 | não |
+| `ports` | não existia | 6, 0, 0,00, 1,00, 0,00 | não |
+| `report` | 0,20 | 1, 2, 0,67, 0,00, 0,33 | não |
+| `schemas` | 1,00 | 5, 0, 0,00, 0,00, 1,00 | sim, exceção declarada |
+| `suggestion` | 0,25 | 1, 2, 0,67, 0,00, 0,33 | não |
+| `tickets` | 0,50 | 1, 1, 0,50, 0,00, 0,50 | não |
+
+O D das features subiu um pouco (de 0,20 ou 0,25 para 0,33): elas dependem de menos componentes, o que baixa o I, sem ganhar abstrações próprias. Continuam fora da zona de dor.
+
+Os seis critérios da seção 4 foram atendidos. O comportamento sob falha descrito em 8.3 continua valendo, assim como o `504` do relatório do mês pela borda, que esta etapa não se propõe a resolver.
+
+## 10. Handoff para o agente de IA
+
+A refatoração foi feita por um agente de IA, a partir de um despacho escrito.
+
+**O que o agente recebeu.** O objetivo (aplicação atrás do gateway, comportamento externo idêntico), os requisitos 3, 4 e 5 do enunciado e suas restrições, este desenho (porta em `ports`, adaptador em `adapters.gateway`, composição em `main`, os quatro nomes lógicos, SDK `openai` 3.19.0 sem retry, `pydantic` 2.14.4), a ordem dos passos com um commit para cada um e as proibições: não alterar a suíte de caracterização, `provider-fake/`, `edge/`, `data/`, a métrica nem a medição da v1. Também avisos das etapas anteriores: o script não conta nome reexportado por `__init__.py`, e a suíte não distingue `mini` de `large` na classificação e no relatório.
+
+**Rodadas e aceite.**
+
+| Rodada | Entrega | O que os testes e a métrica disseram |
+|---|---|---|
+| 1 | Plano com a linha de base | Medição refeita sobre o código recebido, igual ao CSV da v1 |
+| 2 | Testes de arquitetura e do gateway, antes do código | 15 falhas e 6 aprovações. As aprovações fixam o que já valia: roteamento das quatro features, `__init__.py` vazios e nenhuma feature importando outra ou um adaptador |
+| 3 | Gateway mínimo | Capacidades, chave obrigatória e Postgres sem porta: aprovados, inclusive depois de reiniciar o gateway. Os dois testes sobre o ambiente do `app` seguiram falhando, como esperado |
+| 4 | Piloto na classificação | Suíte verde. Métrica ainda reprovando `llm` e `config` |
+| 5 | Revisão do plano | Seção 8 |
+| 6 | Demais features, remoção de `llm` e `config` | Suíte, arquitetura e gateway verdes; só `schemas` na zona de dor |
+
+**O que foi rejeitado e corrigido.** Nenhuma entrega de código foi reprovada pela suíte de caracterização. O que o número rejeitou foi a ordem do plano original (migrar uma feature por vez), corrigida na seção 8.1; a conferência em `/admin/calls` mostrou uma mudança de tentativas que a suíte não vê (seção 8.3).

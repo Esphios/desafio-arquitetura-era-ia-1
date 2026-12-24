@@ -1,23 +1,25 @@
 # Helpdesk com IA: da integração frágil à arquitetura resiliente
 
-## Visão geral da v1 (provisória)
+## Visão geral
 
-Este README descreve a aplicação como foi recebida (`app/` idêntico ao repositório base). Ele será substituído pela versão final quando a arquitetura evoluir.
+O helpdesk de uma loja online usa IA em quatro pontos. A aplicação pede cada um por um nome lógico a um AI Gateway self-hosted (LiteLLM Proxy), com uma chave do próprio gateway. O modelo físico, o provider e as chaves dele ficam só na configuração do gateway.
 
-O helpdesk de uma loja online usa IA em quatro pontos, todos síncronos, com o SDK do provider chamado direto de dentro da aplicação:
+| Feature | Rota | Nome lógico | Modelo por trás (em `gateway/config.yaml`) | Chamadas ao modelo |
+|---|---|---|---|---|
+| F1 Classificar ticket | `POST /tickets/classification` | `ticket-classification` | `openai` / `gpt-fake-large` | 1 |
+| F2 Sugerir resposta | `POST /tickets/reply-suggestion` | `reply-suggestion` | `anthropic` / `claude-fake-large` | 1 |
+| F3 Relatório de temas | `POST /reports/topics` | `topics-report` | `anthropic` / `claude-fake-large` | 1 a cada 150 tickets, em sequência |
+| F4 Extrair dados do pedido | `POST /tickets/extraction` | `order-extraction` | `openai` / `gpt-fake-large` | 1 |
 
-| Feature | Rota | Provider e modelo | Chamadas ao modelo |
-|---|---|---|---|
-| F1 Classificar ticket | `POST /tickets/classification` | OpenAI, `gpt-fake-large` | 1 |
-| F2 Sugerir resposta | `POST /tickets/reply-suggestion` | Anthropic, `claude-fake-large` | 1 |
-| F3 Relatório de temas | `POST /reports/topics` | Anthropic, `claude-fake-large` | 1 a cada 150 tickets, em sequência |
-| F4 Extrair dados do pedido | `POST /tickets/extraction` | OpenAI, `gpt-fake-large` | 1 |
+Serviços do compose: `edge` (nginx em `localhost:8000`, que encerra com `504` após 30 s sem resposta), `app` (FastAPI na porta interna 8080), `gateway` (`localhost:4000`), `postgres` (chaves do gateway, sem porta publicada) e `provider-fake` (provider simulado em `localhost:8090`).
 
-No compose há três serviços: `edge` (nginx em `localhost:8000`, que encerra com `504` após 30 s sem resposta), `app` (FastAPI na porta interna 8080) e `provider-fake` (provider simulado em `localhost:8090`).
+O único componente que chama o gateway é `adapters.gateway` (`app/helpdesk/adapters/gateway.py`). As features conhecem só as portas de `app/helpdesk/ports.py`, e `app/helpdesk/main.py` monta tudo. O plano e as medições estão em `docs/refactoring-plan.md`.
+
+Estado atual: as quatro features seguem síncronas, como na v1. Ainda não há retry, fallback nem prazos: uma falha do provider vira `500` depois de uma única tentativa, e o relatório do mês continua recebendo `504` da borda.
 
 ## Diagnóstico da v1
 
-Medido em 24/12/2026 sobre o commit `a1aedd7`, com o provider simulado, pela borda. Os comandos supõem bash no Linux ou no WSL, na raiz do repositório, com o ambiente no ar. No Git Bash do Windows o `curl` recodifica os acentos passados em `-d`, e a aplicação responde `400`; lá, grave o JSON em um arquivo UTF-8 e use `--data-binary @arquivo`. Antes e depois de cada cenário, `curl -s -X POST localhost:8090/admin/reset`.
+Esta seção descreve a aplicação como foi recebida: os trechos de `app/` citados e os comandos valem na tag `v1-coupled`, não no código atual. Medido em 24/12/2026 sobre o commit `a1aedd7`, com o provider simulado, pela borda. Os comandos supõem bash no Linux ou no WSL, na raiz do repositório, com o ambiente no ar. No Git Bash do Windows o `curl` recodifica os acentos passados em `-d`, e a aplicação responde `400`; lá, grave o JSON em um arquivo UTF-8 e use `--data-binary @arquivo`. Antes e depois de cada cenário, `curl -s -X POST localhost:8090/admin/reset`.
 
 ### Dor 1: o relatório do mês não chega
 
@@ -155,7 +157,7 @@ REPORT_MODEL = "claude-fake-large"
 
 ## Como rodar
 
-Requisitos: Docker com Compose v2 e, para os testes, Python 3.12 ou mais novo. As portas 8000 e 8090 precisam estar livres.
+Requisitos: Docker com Compose v2 e, para os testes, Python 3.12 ou mais novo. As portas 8000, 8090 e 4000 precisam estar livres.
 
 ```bash
 cp .env.example .env
@@ -163,7 +165,7 @@ docker compose up -d --build --wait
 curl -s localhost:8000/health
 ```
 
-Para encerrar: `docker compose down -v`.
+O gateway cria a chave da aplicação ao subir, sem passo manual. Os valores do `.env.example` são falsos e servem só para o ambiente local. Para encerrar: `docker compose down -v`.
 
 ### Suíte de caracterização
 
@@ -181,6 +183,17 @@ Leva cerca de 1 min 30 s, quase todo em sugestões e relatório (o modelo simula
 |---|---|
 | `HELPDESK_URL` | `http://localhost:8000` |
 | `PROVIDER_ADMIN_URL` | `http://localhost:8090` |
+
+### Testes de arquitetura e do gateway
+
+`tests/architecture/` só lê o código e não precisa do ambiente. `tests/gateway/` roda contra o compose no ar, usa o comando `docker compose` e chama `POST /admin/reset`.
+
+```bash
+pytest tests/architecture -q
+pytest tests/gateway -q
+```
+
+Se o compose foi subido com outro nome de projeto (`-p`), informe o nome em `COMPOSE_PROJECT_NAME`. Além das variáveis da suíte de caracterização, `GATEWAY_PUBLIC_URL` (padrão `http://localhost:4000`) e `GATEWAY_APP_KEY` (padrão: o valor do `.env`).
 
 ### Métrica de acoplamento
 
