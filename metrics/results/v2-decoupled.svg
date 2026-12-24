@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="760" viewBox="0 0 760 760" font-family="Consolas, Menlo, monospace" font-size="12">
+<rect width="760" height="760" fill="#ffffff"/>
+<polygon points="80.0,700.0 400.0,700.0 80.0,380.0" fill="#fbe0dc"/>
+<polygon points="720.0,60.0 400.0,60.0 720.0,380.0" fill="#fdf0cc"/>
+<text x="380.0" y="32.0" text-anchor="middle" font-size="18">Acoplamento: v2-decoupled</text>
+<line x1="80.0" y1="700.0" x2="80.0" y2="60.0" stroke="#dddddd"/>
+<line x1="80.0" y1="700.0" x2="720.0" y2="700.0" stroke="#dddddd"/>
+<text x="80.0" y="718.0" text-anchor="middle">0.00</text>
+<text x="72.0" y="704.0" text-anchor="end">0.00</text>
+<line x1="240.0" y1="700.0" x2="240.0" y2="60.0" stroke="#dddddd"/>
+<line x1="80.0" y1="540.0" x2="720.0" y2="540.0" stroke="#dddddd"/>
+<text x="240.0" y="718.0" text-anchor="middle">0.25</text>
+<text x="72.0" y="544.0" text-anchor="end">0.25</text>
+<line x1="400.0" y1="700.0" x2="400.0" y2="60.0" stroke="#dddddd"/>
+<line x1="80.0" y1="380.0" x2="720.0" y2="380.0" stroke="#dddddd"/>
+<text x="400.0" y="718.0" text-anchor="middle">0.50</text>
+<text x="72.0" y="384.0" text-anchor="end">0.50</text>
+<line x1="560.0" y1="700.0" x2="560.0" y2="60.0" stroke="#dddddd"/>
+<line x1="80.0" y1="220.0" x2="720.0" y2="220.0" stroke="#dddddd"/>
+<text x="560.0" y="718.0" text-anchor="middle">0.75</text>
+<text x="72.0" y="224.0" text-anchor="end">0.75</text>
+<line x1="720.0" y1="700.0" x2="720.0" y2="60.0" stroke="#dddddd"/>
+<line x1="80.0" y1="60.0" x2="720.0" y2="60.0" stroke="#dddddd"/>
+<text x="720.0" y="718.0" text-anchor="middle">1.00</text>
+<text x="72.0" y="64.0" text-anchor="end">1.00</text>
+<rect x="80" y="60" width="640" height="640" fill="none" stroke="#333333"/>
+<line x1="80.0" y1="60.0" x2="720.0" y2="700.0" stroke="#2f6f4f" stroke-width="2" stroke-dasharray="7 5"/>
+<text x="406.0" y="368.0" fill="#2f6f4f">Main Sequence</text>
+<text x="94.0" y="604.0" fill="#9c2f1d" font-size="15">Zona de dor</text>
+<text x="706.0" y="165.0" fill="#8a6100" font-size="15" text-anchor="end">Zona de inutilidade</text>
+<text x="400.0" y="742.0" text-anchor="middle">I (instabilidade)</text>
+<text x="26.0" y="380.0" text-anchor="middle" transform="rotate(-90 26 380.0)">A (abstração)</text>
+<line x1="400.0" y1="700.0" x2="407.0" y2="677.0" stroke="#999999"/>
+<text x="409.0" y="681.0" class="label" text-anchor="start">adapters.gateway</text>
+<line x1="506.7" y1="700.0" x2="513.7" y2="691.0" stroke="#999999"/>
+<text x="515.7" y="695.0" class="label" text-anchor="start">classification</text>
+<line x1="506.7" y1="700.0" x2="513.7" y2="663.0" stroke="#999999"/>
+<text x="515.7" y="667.0" class="label" text-anchor="start">extraction</text>
+<line x1="720.0" y1="700.0" x2="713.0" y2="691.0" stroke="#999999"/>
+<text x="711.0" y="695.0" class="label" text-anchor="end">main</text>
+<line x1="80.0" y1="60.0" x2="87.0" y2="69.0" stroke="#999999"/>
+<text x="89.0" y="73.0" class="label" text-anchor="start">ports</text>
+<line x1="506.7" y1="700.0" x2="513.7" y2="649.0" stroke="#999999"/>
+<text x="515.7" y="653.0" class="label" text-anchor="start">report</text>
+<line x1="80.0" y1="700.0" x2="87.0" y2="691.0" stroke="#999999"/>
+<text x="89.0" y="695.0" class="label" text-anchor="start">schemas</text>
+<line x1="506.7" y1="700.0" x2="513.7" y2="635.0" stroke="#999999"/>
+<text x="515.7" y="639.0" class="label" text-anchor="start">suggestion</text>
+<line x1="400.0" y1="700.0" x2="407.0" y2="691.0" stroke="#999999"/>
+<text x="409.0" y="695.0" class="label" text-anchor="start">tickets</text>
+<circle class="point" cx="400.0" cy="700.0" r="5" fill="#1f4e99"><title>adapters.gateway</title></circle>
+<circle class="point" cx="506.7" cy="700.0" r="5" fill="#1f4e99"><title>classification</title></circle>
+<circle class="point" cx="506.7" cy="700.0" r="5" fill="#1f4e99"><title>extraction</title></circle>
+<circle class="point" cx="720.0" cy="700.0" r="5" fill="#1f4e99"><title>main</title></circle>
+<circle class="point" cx="80.0" cy="60.0" r="5" fill="#1f4e99"><title>ports</title></circle>
+<circle class="point" cx="506.7" cy="700.0" r="5" fill="#1f4e99"><title>report</title></circle>
+<circle class="point" cx="80.0" cy="700.0" r="5" fill="#1f4e99"><title>schemas</title></circle>
+<circle class="point" cx="506.7" cy="700.0" r="5" fill="#1f4e99"><title>suggestion</title></circle>
+<circle class="point" cx="400.0" cy="700.0" r="5" fill="#1f4e99"><title>tickets</title></circle>
+</svg>
