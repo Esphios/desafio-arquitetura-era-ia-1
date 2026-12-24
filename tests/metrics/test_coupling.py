@@ -148,14 +148,15 @@ class Abstractness(Case):
 
 
 class Numbers(Case):
-    def test_rounds_half_up_and_computes_d_from_exact_values(self):
-        # a: Ca=7 e Ce=1, I = 0,125 (0,13 meio para cima). A = 1/8 = 0,125.
-        # D = |0,125 + 0,125 - 1| = 0,75, e não 0,74 (com os valores já arredondados).
+    def test_rounds_like_python_and_computes_d_from_exact_values(self):
+        # a: Ca=7 e Ce=1, I = 0,125. A = 1/8 = 0,125.
+        # O empate segue o round() do Python (0,12), a leitura natural de quem recalcular a régua.
+        # D = |0,125 + 0,125 - 1| = 0,75, e não 0,76 (com os valores já arredondados).
         classes = "from abc import ABC\nfrom . import z\nclass P(ABC): pass\n"
         classes += "".join(f"class C{n}: pass\n" for n in range(7))
         files = {"a.py": classes, "z.py": ""}
         files.update({f"u{n}.py": "from . import a\n" for n in range(7)})
-        self.assertEqual(self.measure(files)["a"], ["7", "1", "0.13", "0.13", "0.75"])
+        self.assertEqual(self.measure(files)["a"], ["7", "1", "0.12", "0.12", "0.75"])
 
     def test_csv_is_sorted_uses_lf_and_is_reproducible(self):
         base = self.package({"b.py": "from . import a\n", "a.py": ""})
@@ -181,6 +182,19 @@ class Chart(Case):
             self.assertTrue(any(expected in text for text in texts), expected)
         self.assertTrue(any(text.startswith("I ") for text in texts))
         self.assertTrue(any(text.startswith("A ") for text in texts))
+
+    def test_points_and_main_sequence_are_in_the_right_place(self):
+        files = {"hub.py": "from abc import ABC\nclass P(ABC): pass\n", "user.py": "from . import hub\n"}
+        self.assertEqual(self.run_script(self.package(files)).returncode, 0)
+        root = ET.parse(self.out / "m.svg").getroot()
+        frame = next(r for r in root.iter(SVG + "rect") if r.get("fill") == "none")
+        x, y, w, h = (float(frame.get(k)) for k in ("x", "y", "width", "height"))
+        points = {c.find(SVG + "title").text: (float(c.get("cx")), float(c.get("cy")))
+                  for c in root.iter(SVG + "circle")}
+        self.assertEqual(points, {"hub": (x, y), "user": (x + w, y + h)})  # (I=0, A=1) e (I=1, A=0)
+        dashed = next(n for n in root.iter(SVG + "line") if n.get("stroke-dasharray"))
+        ends = {(float(dashed.get("x1")), float(dashed.get("y1"))), (float(dashed.get("x2")), float(dashed.get("y2")))}
+        self.assertEqual(ends, {(x, y), (x + w, y + h)})
 
     def test_coincident_points_keep_one_marker_and_a_separate_label_each(self):
         root = self.chart()
@@ -210,6 +224,24 @@ class PainZone(Case):
         result = self.run_script(self.package(self.FILES), "--fail-on-pain", "--except", "hub")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("hub", result.stdout)
+
+    def test_partial_exception_still_fails(self):
+        files = {**self.FILES, "hub2.py": "", "user.py": "from . import hub, hub2\n"}
+        result = self.run_script(self.package(files), "--fail-on-pain", "--except", "hub")
+        self.assertEqual(result.returncode, 1, result.stderr)
+
+    def test_boundaries_of_the_zone(self):
+        abc = "from abc import ABC\nclass P(ABC): pass\n"
+        cases = {
+            "I = 0,5 fica fora": ({"x.py": "from . import z\n", "z.py": abc, "u.py": "from . import x\n"}, 0),
+            "A = 0,5 fica fora": ({"x.py": abc + "class C: pass\n", "u.py": "from . import x\n"}, 0),
+            "D = 0,5 fica dentro": ({"x.py": abc + "from . import z\n" + "".join(f"class C{n}: pass\n" for n in range(3)),
+                                     "z.py": abc, **{f"u{n}.py": "from . import x\n" for n in range(3)}}, 1),
+        }
+        for number, (label, (files, code)) in enumerate(cases.items()):
+            with self.subTest(label):
+                result = self.run_script(self.package(files, f"p{number}"), "--fail-on-pain")
+                self.assertEqual(result.returncode, code, result.stdout + result.stderr)
 
     def test_unknown_exception_name_is_an_error(self):
         result = self.run_script(self.package(self.FILES), "--fail-on-pain", "--except", "hubb")
