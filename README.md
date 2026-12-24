@@ -159,3 +159,26 @@ Leva cerca de 1 min 30 s, quase todo em sugestões e relatório (o modelo simula
 |---|---|
 | `HELPDESK_URL` | `http://localhost:8000` |
 | `PROVIDER_ADMIN_URL` | `http://localhost:8090` |
+
+### Métrica de acoplamento
+
+O script `metrics/coupling.py` usa só a biblioteca padrão do Python 3.12 e recebe a pasta `app/helpdesk/` de qualquer checkout e o nome da medição. Ele grava `metrics/results/<nome>.csv` e `metrics/results/<nome>.svg`, ao lado do próprio script. Para medir uma tag, rode o script da sua branch sobre um checkout dela, a partir da raiz do repositório:
+
+```bash
+git worktree add ../v1 v1-coupled
+python3 metrics/coupling.py ../v1/app/helpdesk v1-coupled
+git worktree remove ../v1
+git diff --exit-code -- metrics/results   # sem diferença: a medição versionada foi reproduzida
+```
+
+Com `--fail-on-pain`, o script também lista os componentes na zona de dor (A < 0,5, I < 0,5 e D ≥ 0,5) e sai com código 1 se algum deles não estiver em `--except` (nomes separados por vírgula):
+
+```bash
+python3 metrics/coupling.py app/helpdesk local --fail-on-pain --except schemas
+```
+
+Testes da métrica, que não precisam do ambiente no ar:
+
+```bash
+python3 -m unittest discover -s tests/metrics
+```
