@@ -17,7 +17,6 @@ services:
 
   app:
     build: ./app
-    env_file: .env
     environment:
       GATEWAY_URL: http://gateway:4000
       GATEWAY_APP_KEY: ${GATEWAY_APP_KEY}
@@ -29,8 +28,6 @@ services:
       timeout: 3s
       retries: 20
     depends_on:
-      provider-fake:
-        condition: service_healthy
       gateway:
         condition: service_healthy
 
