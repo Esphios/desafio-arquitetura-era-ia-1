@@ -27,7 +27,6 @@ Comando:
 curl -s -w ' [%{http_code} total=%{time_total}s]\n' -X POST localhost:8000/reports/topics \
   -H 'Content-Type: application/json' -d '{"start":"2026-08-01","end":"2026-08-31"}'
 curl -s "localhost:8090/admin/calls?last=100"   # repetir por cerca de 1 min
-docker compose restart app                      # ao terminar: sem isso, o laço segue chamando o provider
 ```
 
 Observado:
@@ -43,6 +42,8 @@ Observado:
   O custo usa os preços do `claude-fake-large`: US$ 3 por milhão de tokens de entrada e US$ 15 por milhão de saída.
 
 - São 5.000 tickets em lotes de 150, ou seja, 34 chamadas (número calculado a partir do código; a execução não foi acompanhada até o fim). Cada lote observado levou até 9,8 s.
+
+Ao terminar de observar, `docker compose restart app`: sem isso, o laço segue chamando o provider e suja os próximos cenários.
 
 Causa: `app/helpdesk/report.py`, linhas 13 a 22, chama o modelo lote a lote dentro da própria requisição, e nada interrompe o laço quando o cliente desiste. O lote é definido por `TICKETS_PER_CALL = 150` em `app/helpdesk/config.py`.
 
@@ -79,7 +80,7 @@ return response.content[0].text
 
 ### Dor 3: com um provider fora do ar ou travado, parte do helpdesk para
 
-Comando, repetido com `"provider":"anthropic"` e com `"provider":"openai","mode":"timeout"`:
+Comando, repetido com `"provider":"anthropic"` e com `"provider":"openai","mode":"timeout"`. No caso do `timeout`, espere cerca de 10 min e leia `/admin/calls` de novo antes do `reset` final, para ver as tentativas seguintes:
 
 ```bash
 curl -s -X POST localhost:8090/admin/failures -H 'Content-Type: application/json' \
