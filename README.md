@@ -27,6 +27,7 @@ Comando:
 curl -s -w ' [%{http_code} total=%{time_total}s]\n' -X POST localhost:8000/reports/topics \
   -H 'Content-Type: application/json' -d '{"start":"2026-08-01","end":"2026-08-31"}'
 curl -s "localhost:8090/admin/calls?last=100"   # repetir por cerca de 1 min
+docker compose restart app                      # ao terminar: sem isso, o laço segue chamando o provider
 ```
 
 Observado:
@@ -38,6 +39,8 @@ Observado:
 |---|---|---|---|---|---|---|
 | Chamadas `topics` em `/admin/calls` | 4 | 5 | 6 | 7 | 9 | 10 |
 | Custo acumulado das concluídas e das entradas enviadas (US$) | 0,096 | 0,121 | 0,146 | 0,172 | 0,223 | 0,248 |
+
+  O custo usa os preços do `claude-fake-large`: US$ 3 por milhão de tokens de entrada e US$ 15 por milhão de saída.
 
 - São 5.000 tickets em lotes de 150, ou seja, 34 chamadas (número calculado a partir do código; a execução não foi acompanhada até o fim). Cada lote observado levou até 9,8 s.
 
@@ -76,12 +79,21 @@ return response.content[0].text
 
 ### Dor 3: com um provider fora do ar ou travado, parte do helpdesk para
 
-Comando (repetido com `"provider":"anthropic"` e com `"mode":"timeout"`), seguido das chamadas às 4 rotas:
+Comando, repetido com `"provider":"anthropic"` e com `"provider":"openai","mode":"timeout"`:
 
 ```bash
 curl -s -X POST localhost:8090/admin/failures -H 'Content-Type: application/json' \
   -d '{"provider":"openai","mode":"error_500"}'
+for rota in tickets/classification tickets/reply-suggestion tickets/extraction; do
+  curl -s -o /dev/null -w "$rota %{http_code} total=%{time_total}s\n" \
+    -X POST "localhost:8000/$rota" -H 'Content-Type: application/json' \
+    -d '{"ticket_id":"TK-00042","text":"Meu pedido #481516 não chegou e já passou do prazo, urgente"}'
+done
+curl -s -o /dev/null -w 'reports/topics %{http_code} total=%{time_total}s\n' \
+  -X POST localhost:8000/reports/topics -H 'Content-Type: application/json' \
+  -d '{"start":"2026-08-01","end":"2026-08-02"}'
 curl -s "localhost:8090/admin/calls"
+curl -s -X POST localhost:8090/admin/reset
 ```
 
 Observado com `error_500` (F3 com o período de `2026-08-01` a `2026-08-02`):
@@ -107,10 +119,18 @@ anthropic_client = Anthropic(api_key=config.ANTHROPIC_API_KEY, base_url=config.A
 Comando (alteração temporária, desfeita ao final):
 
 ```bash
+chamar_f1() {
+  curl -s -X POST localhost:8000/tickets/classification -H 'Content-Type: application/json' \
+    -d '{"ticket_id":"TK-00042","text":"Meu pedido #481516 não chegou e já passou do prazo, urgente"}'
+  curl -s "localhost:8090/admin/calls?last=1"   # o campo "model" mostra quem respondeu
+}
 sed -i 's/^CLASSIFICATION_MODEL = .*/CLASSIFICATION_MODEL = "gpt-fake-mini"/' app/helpdesk/config.py
-docker compose restart app && docker compose up -d --wait   # chamar F1 e ler /admin/calls
-docker compose up -d --build --wait                         # chamar F1 e ler /admin/calls
+docker compose restart app && docker compose up -d --wait
+chamar_f1
+docker compose up -d --build --wait
+chamar_f1
 git checkout -- app/helpdesk/config.py && docker compose up -d --build --wait
+chamar_f1
 ```
 
 Observado: 
@@ -149,7 +169,8 @@ Para encerrar: `docker compose down -v`.
 A suíte fica em `tests/characterization/` e fixa o corpo das respostas das 4 features, observando só o HTTP pela borda. Com o ambiente no ar:
 
 ```bash
-pip install -r tests/requirements.txt   # uma vez
+python3 -m venv .venv && . .venv/bin/activate   # no Windows: python -m venv .venv e .venv\Scripts\activate
+pip install -r tests/requirements.txt
 pytest tests/characterization -q
 ```
 
