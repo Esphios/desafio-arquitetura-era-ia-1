@@ -65,3 +65,25 @@ Cada passo entregue pelo agente só é aceito se os três filtros passarem:
 | Revisão | diff restrito à unidade, sem escopo extra e sem nome físico ou chave de provider no que já migrou | o contrário |
 
 Três tentativas sem passar param o trabalho e devolvem comando, saída e hipótese.
+
+## 7. Piloto executado: porta e adaptador com a classificação
+
+A classificação passou a receber um `TextModel` (porta em `ports`) montado em `main` a partir de `adapters.gateway`, com o nome lógico `ticket-classification`. As outras três features continuaram em `llm`, falando direto com os providers.
+
+Suíte de caracterização: 23 casos verdes, sem alteração. Em `/admin/calls`, a classificação chegou a `openai` / `gpt-fake-large`.
+
+| Componente | Antes: Ca, Ce, I, A, D | Depois: Ca, Ce, I, A, D |
+|---|---|---|
+| `adapters.gateway` | não existia | 1, 1, 0,50, 0,00, 0,50 |
+| `classification` | 1, 3, 0,75, 0,00, 0,25 | 1, 2, 0,67, 0,00, 0,33 |
+| `config` | 6, 0, 0,00, 0,00, 1,00 | 5, 0, 0,00, 0,00, 1,00 |
+| `extraction` | 1, 3, 0,75, 0,00, 0,25 | 1, 3, 0,75, 0,00, 0,25 |
+| `llm` | 4, 1, 0,20, 0,00, 0,80 | 3, 1, 0,25, 0,00, 0,75 |
+| `main` | 0, 5, 1,00, 0,00, 0,00 | 0, 6, 1,00, 0,00, 0,00 |
+| `ports` | não existia | 2, 0, 0,00, 1,00, 0,00 |
+| `report` | 1, 4, 0,80, 0,00, 0,20 | 1, 4, 0,80, 0,00, 0,20 |
+| `schemas` | 5, 0, 0,00, 0,00, 1,00 | 5, 0, 0,00, 0,00, 1,00 |
+| `suggestion` | 1, 3, 0,75, 0,00, 0,25 | 1, 3, 0,75, 0,00, 0,25 |
+| `tickets` | 1, 1, 0,50, 0,00, 0,50 | 1, 1, 0,50, 0,00, 0,50 |
+
+Fora da suíte, com `openai` em `error_500`: a classificação (pelo gateway) fez 1 chamada ao provider e respondeu `500` em 0,05 s; a extração (caminho antigo) fez 3 chamadas e respondeu `500` em 1,50 s.
