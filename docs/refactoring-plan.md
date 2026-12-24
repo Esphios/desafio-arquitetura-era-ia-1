@@ -1,0 +1,67 @@
+# Plano de refatoração: da v1 acoplada à v2 atrás de um AI Gateway
+
+## 1. Objetivo e limites
+
+A `v2-decoupled` chama os modelos somente pelo AI Gateway, com nomes lógicos e uma chave do próprio gateway, sem as chaves dos providers. O comportamento externo não muda: mesmas rotas, mesmos modos de resposta, suíte `tests/characterization/` idêntica e verde. Um modelo `large` por capacidade.
+
+Ficam fora desta etapa: retry, fallback, prazos, orçamento, limite de requisições, streaming e execução assíncrona.
+
+## 2. Linha de base medida
+
+`metrics/coupling.py` sobre a `v1-coupled` (`metrics/results/v1-coupled.csv`):
+
+| Componente | Ca | Ce | I | A | D | Zona de dor |
+|---|---|---|---|---|---|---|
+| `classification` | 1 | 3 | 0,75 | 0,00 | 0,25 | não |
+| `config` | 6 | 0 | 0,00 | 0,00 | 1,00 | sim |
+| `extraction` | 1 | 3 | 0,75 | 0,00 | 0,25 | não |
+| `llm` | 4 | 1 | 0,20 | 0,00 | 0,80 | sim |
+| `main` | 0 | 5 | 1,00 | 0,00 | 0,00 | não |
+| `report` | 1 | 4 | 0,80 | 0,00 | 0,20 | não |
+| `schemas` | 5 | 0 | 0,00 | 0,00 | 1,00 | sim |
+| `suggestion` | 1 | 3 | 0,75 | 0,00 | 0,25 | não |
+| `tickets` | 1 | 1 | 0,50 | 0,00 | 0,50 | não |
+
+Os dois problemas reais são `llm` (SDKs, URLs e formatos dos providers, usado pelas quatro features) e `config` (chaves e nomes físicos, usado por seis componentes). `schemas` é o contrato HTTP, sem dependências e sem decisão volátil.
+
+## 3. Componentes-alvo e estratégia
+
+| Componente | Papel | Estratégia |
+|---|---|---|
+| `ports` (novo) | Protocols que as features consomem: gerar texto e ler tickets por período | Aumentar A: só abstrações, muitos dependentes, nenhuma dependência |
+| `adapters.gateway` (novo) | Único componente que chama o gateway, pelo SDK `openai`; implementa a porta do modelo | Inverter a dependência: o detalhe concreto depende da porta, e só `main` depende dele |
+| `llm` | Deixa de existir | Inverter a dependência e reduzir Ca até zero |
+| `config` | Deixa de existir | Reduzir Ca até zero: ambiente lido só em `main`, constantes de negócio na feature dona |
+| `classification`, `suggestion`, `extraction`, `report` | Regra de cada feature | Compor: recebem a porta como parâmetro; não importam adaptador, SDK nem outra feature |
+| `tickets` | Leitura do arquivo de tickets; implementa a porta de leitura | Inverter a dependência: `report` passa a conhecer só a porta |
+| `main` | Ponto de composição: lê o ambiente, monta adaptadores e injeta nas features | Concentra o que é volátil e não tem dependentes |
+| `schemas` | Tipos de entrada e saída | Sem mudança: única exceção, estável por natureza |
+
+Os nomes lógicos são `ticket-classification`, `reply-suggestion`, `topics-report` e `order-extraction`, cada um escrito uma única vez na aplicação.
+
+## 4. Critério de pronto
+
+1. `python3 metrics/coupling.py app/helpdesk local --fail-on-pain --except schemas` sai com código 0.
+2. `ports` com D = 0,00.
+3. `adapters.gateway` e as quatro features fora da zona de dor, sem usar exceção.
+4. Nenhuma feature importa `adapters.gateway`; só `main` importa. Nenhum outro componente usa SDK ou cliente HTTP.
+5. Todo import entre componentes é usado de fato (porta implementada ou tipo consumido). Import criado só para mexer no número reprova.
+6. `tests/architecture/`, `tests/gateway/` e `tests/characterization/` verdes, esta última sem alteração.
+
+## 5. Piloto
+
+O piloto é o componente `llm`, o de maior D entre os que têm que mudar de desenho e o que concentra o acoplamento com o provider. Ele é substituído pela porta em `ports` e pelo adaptador em `adapters.gateway`, e a classificação é a primeira feature a usar a inversão. A classificação foi escolhida porque é uma chamada curta, com saída de valores fixos que a suíte confere por inteiro. As outras três features continuam no caminho antigo até o piloto ser aceito.
+
+Depois do piloto, as demais features migram uma de cada vez.
+
+## 6. Aceite e rejeição
+
+Cada passo entregue pelo agente só é aceito se os três filtros passarem:
+
+| Filtro | Aceita | Rejeita |
+|---|---|---|
+| Suíte de caracterização | todos os casos verdes, sem alterar a suíte | qualquer falha: o erro é do código novo |
+| Métrica | os componentes novos fora da zona de dor e nenhum componente existente piora para dentro dela | componente novo na zona, ou import sem uso para mexer no número |
+| Revisão | diff restrito à unidade, sem escopo extra e sem nome físico ou chave de provider no que já migrou | o contrário |
+
+Três tentativas sem passar param o trabalho e devolvem comando, saída e hipótese.
