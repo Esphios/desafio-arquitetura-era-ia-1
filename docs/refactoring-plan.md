@@ -50,7 +50,7 @@ Os nomes lógicos são `ticket-classification`, `reply-suggestion`, `topics-repo
 
 ## 5. Piloto
 
-O piloto é o componente `llm`, o de maior D entre os que têm que mudar de desenho e o que concentra o acoplamento com o provider. Ele é substituído pela porta em `ports` e pelo adaptador em `adapters.gateway`, e a classificação é a primeira feature a usar a inversão. A classificação foi escolhida porque é uma chamada curta, com saída de valores fixos que a suíte confere por inteiro. As outras três features continuam no caminho antigo até o piloto ser aceito.
+O piloto é o componente `llm` (D = 0,80), o que concentra o acoplamento com o provider: SDKs, formatos e clientes das duas empresas, usados pelas quatro features. `config` tem D maior (1,00), mas só pode sair quando ninguém mais precisar das chaves e dos nomes físicos que ele guarda, ou seja, depois de `llm`. Ele é substituído pela porta em `ports` e pelo adaptador em `adapters.gateway`, e a classificação é a primeira feature a usar a inversão. A classificação foi escolhida porque é uma chamada curta, com saída de valores fixos que a suíte confere por inteiro. As outras três features continuam no caminho antigo até o piloto ser aceito.
 
 Depois do piloto, as demais features migram uma de cada vez.
 
@@ -106,7 +106,9 @@ Mudança: o próximo passo migra `suggestion`, `report` e `extraction`, injeta o
 
 A suíte passou, mas o piloto mudou o comportamento sob falha: de 3 tentativas (padrão do SDK) para 1. O adaptador usa `max_retries=0` e o gateway está com `num_retries: 0`, porque retry, fallback e prazos pertencem à etapa de resiliência, que define o número de tentativas em um único lugar. Até lá, a `v2-decoupled` faz uma tentativa por chamada. Além disso, os modelos `mini` e `large` dão saídas iguais na classificação e no relatório.
 
-Mudança: o aceite passa a exigir, além da suíte e da métrica, a conferência em `/admin/calls` de provider e modelo das quatro features (`tests/gateway/`).
+A conferência em `/admin/calls` de provider e modelo das quatro features já estava no critério de pronto (`tests/gateway/`), e o piloto confirmou que ela é necessária. O que faltava era contar tentativas: a diferença de 3 para 1 só apareceu porque foi observada à mão, sem teste que a cubra.
+
+Mudança: a contagem de tentativas por destino em `/admin/calls` passa a ser critério de aceite da etapa de resiliência, com teste automatizado.
 
 ## 9. Resultado final da `v2-decoupled`
 
