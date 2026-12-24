@@ -87,3 +87,23 @@ Suíte de caracterização: 23 casos verdes, sem alteração. Em `/admin/calls`,
 | `tickets` | 1, 1, 0,50, 0,00, 0,50 | 1, 1, 0,50, 0,00, 0,50 |
 
 Fora da suíte, com `openai` em `error_500`: a classificação (pelo gateway) fez 1 chamada ao provider e respondeu `500` em 0,05 s; a extração (caminho antigo) fez 3 chamadas e respondeu `500` em 1,50 s.
+
+## 8. Revisão do plano depois do piloto
+
+### 8.1. As três features restantes migram juntas, não uma de cada vez
+
+O plano original previa migrar uma feature por vez depois do piloto. O número do piloto mostrou que isso não entrega nada intermediário: com um dos quatro consumidores migrado, `llm` só foi de D = 0,80 para 0,75 e `config` continuou em D = 1,00 (Ca de 6 para 5). Pela fórmula, com dois consumidores `llm` ainda estaria na zona (Ca 2, Ce 1, D = 0,67). Cada estado intermediário manteria dois caminhos até o modelo e as chaves dos providers no `app`, sem atender o requisito.
+
+Mudança: o próximo passo migra `suggestion`, `report` e `extraction`, injeta o leitor de tickets e remove `llm`, `config`, o SDK `anthropic` e o `env_file` do `app` de uma vez. O aceite é sobre o estado final, pelos critérios da seção 4.
+
+`config` também não zera só com as features: `tickets` depende dele pelo caminho do arquivo. Esse caminho passa a ser entregue por `main` na criação do leitor.
+
+### 8.2. O adaptador fica no limite da zona de dor
+
+`adapters.gateway` ficou com I = 0,50 e D = 0,50, fora da zona apenas porque I não é menor que 0,50. Um segundo componente que o importe leva I a 0,33 e D a 0,67. O mesmo vale para `tickets` no desenho final. Consequência: a regra "só `main` importa o adaptador" não é só organização, é o que mantém o número; e nenhum módulo auxiliar pode passar a importar o adaptador ou o leitor. O teste de arquitetura cobre isso. Os dois não entram como exceção.
+
+### 8.3. A suíte não basta para aceitar a troca de caminho
+
+A suíte passou, mas o piloto mudou o comportamento sob falha: de 3 tentativas (padrão do SDK) para 1. O adaptador usa `max_retries=0` e o gateway está com `num_retries: 0`, porque retry, fallback e prazos pertencem à etapa de resiliência, que define o número de tentativas em um único lugar. Até lá, a `v2-decoupled` faz uma tentativa por chamada. Além disso, os modelos `mini` e `large` dão saídas iguais na classificação e no relatório.
+
+Mudança: o aceite passa a exigir, além da suíte e da métrica, a conferência em `/admin/calls` de provider e modelo das quatro features (`tests/gateway/`).
