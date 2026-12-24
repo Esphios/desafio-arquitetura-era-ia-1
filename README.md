@@ -80,7 +80,7 @@ return response.content[0].text
 
 ### Dor 3: com um provider fora do ar ou travado, parte do helpdesk para
 
-Comando, repetido com `"provider":"anthropic"` e com `"provider":"openai","mode":"timeout"`. No caso do `timeout`, espere cerca de 10 min e leia `/admin/calls` de novo antes do `reset` final, para ver as tentativas seguintes:
+Comando, repetido com `"provider":"anthropic"` e com `"provider":"openai","mode":"timeout"`. No caso do `timeout`, espere cerca de 10 min e leia `/admin/calls` de novo antes do `reset`, para ver as tentativas seguintes:
 
 ```bash
 curl -s -X POST localhost:8090/admin/failures -H 'Content-Type: application/json' \
@@ -94,7 +94,6 @@ curl -s -o /dev/null -w 'reports/topics %{http_code} total=%{time_total}s\n' \
   -X POST localhost:8000/reports/topics -H 'Content-Type: application/json' \
   -d '{"start":"2026-08-01","end":"2026-08-02"}'
 curl -s "localhost:8090/admin/calls"
-curl -s -X POST localhost:8090/admin/reset
 ```
 
 Observado com `error_500` (F3 com o período de `2026-08-01` a `2026-08-02`):
@@ -196,7 +195,7 @@ git diff --exit-code -- metrics/results   # sem diferença: a medição versiona
 Com `--fail-on-pain`, o script também lista os componentes na zona de dor (A < 0,5, I < 0,5 e D ≥ 0,5) e sai com código 1 se algum deles não estiver em `--except` (nomes separados por vírgula):
 
 ```bash
-python3 metrics/coupling.py app/helpdesk local --fail-on-pain --except schemas
+python3 metrics/coupling.py app/helpdesk local --out-dir /tmp/metrica --fail-on-pain --except schemas
 ```
 
 Testes da métrica, que não precisam do ambiente no ar:
