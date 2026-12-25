@@ -218,10 +218,10 @@ pytest tests/flows -q     # cerca de 6 min 30 s
 O script `metrics/coupling.py` usa só a biblioteca padrão do Python 3.12 e recebe a pasta `app/helpdesk/` de qualquer checkout e o nome da medição. Ele grava `metrics/results/<nome>.csv` e `metrics/results/<nome>.svg`, ao lado do próprio script. Para medir uma tag, rode o script da sua branch sobre um checkout dela, a partir da raiz do repositório:
 
 ```bash
-git worktree add ../v1 v1-coupled
-python3 metrics/coupling.py ../v1/app/helpdesk v1-coupled
-git worktree remove ../v1
-git diff --exit-code -- metrics/results   # sem diferença: a medição versionada foi reproduzida
+git worktree add ../v1 v1-coupled &&
+  python3 metrics/coupling.py ../v1/app/helpdesk v1-coupled &&
+  git worktree remove ../v1 &&
+  git diff --exit-code -- metrics/results   # sem diferença: a medição versionada foi reproduzida
 ```
 
 Com `--fail-on-pain`, o script também lista os componentes na zona de dor (A < 0,5, I < 0,5 e D ≥ 0,5) e sai com código 1 se algum deles não estiver em `--except` (nomes separados por vírgula):
@@ -277,12 +277,12 @@ O cliente também não escolhe credencial nem destino. Um corpo com `api_key`, o
 
 | Feature | Primário com falha | Os dois `large` em erro (`429`, `5xx`) | Os dois `large` em `timeout` | Os dois `large` em `slow` | Os dois providers fora |
 |---|---|---|---|---|---|
-| F1 | equivalente | `gpt-fake-mini` (mesma saída), cerca de 6 s | `gpt-fake-mini`, cerca de 9 s | `gpt-fake-mini`, cerca de 9 s | `503` |
-| F2 | equivalente | `claude-fake-mini` (texto mais curto, que o atendente revisa), primeiro trecho em cerca de 6 s | `claude-fake-mini`, primeiro trecho em cerca de 9 s | `503` em cerca de 8 s, sem chegar ao mini | `503` antes do primeiro trecho; evento `error` depois dele |
+| F1 | equivalente | `gpt-fake-mini` (mesma saída), cerca de 6 s (10 s com `429`) | `gpt-fake-mini`, cerca de 9 s | `gpt-fake-mini`, cerca de 9 s | `503` |
+| F2 | equivalente | `claude-fake-mini` (texto mais curto, que o atendente revisa), primeiro trecho em cerca de 6 s (10 s com `429`) | `claude-fake-mini`, primeiro trecho em cerca de 9 s | `503` em cerca de 8 s, sem chegar ao mini | `503` antes do primeiro trecho; evento `error` depois dele |
 | F3 | equivalente | `claude-fake-mini` (mesma saída), mês inteiro em cerca de 10 s | `claude-fake-mini`, mês inteiro em cerca de 31 s | `claude-fake-mini`, mês inteiro em cerca de 31 s | tarefa `failed`, com o motivo |
-| F4 | equivalente | `503` em cerca de 5 s, sem mini: ele erra pedido ou produto em 30,7% dos 5.000 tickets | `503` em cerca de 8 s | `503` em cerca de 8 s | `503` |
+| F4 | equivalente | `503` em cerca de 5 s (10 s com `429`), sem mini: ele erra pedido ou produto em 30,7% dos 5.000 tickets | `503` em cerca de 8 s | `503` em cerca de 8 s | `503` |
 
-As três colunas dos dois `large` foram medidas em 25/12/2026, pela borda, uma requisição por vez, com cada modelo `large` posto no modo pelo `POST /admin/failures`. Na F3, um relatório de um dia (um lote) levou cerca de 8 s com erro e cerca de 30 s com `timeout` ou `slow`.
+As três colunas dos dois `large` foram medidas em 25/12/2026, pela borda, uma requisição por vez, com cada modelo `large` posto no modo pelo `POST /admin/failures`. Na F3, um relatório de um dia (um lote) levou cerca de 8 s com `5xx` e cerca de 30 s com `timeout` ou `slow`. O `429` demora mais porque o gateway respeita o `Retry-After` de 2 s do provider antes da segunda tentativa.
 
 O fallback vale até o primeiro trecho da F2: se o modelo cair no meio do texto, o stream termina com `event: error`, sem continuar com outro modelo. Depois de a aplicação desistir de uma chamada, o gateway pode seguir a cadeia até o fim, e essas tentativas ainda aparecem em `/admin/calls`; a tarefa da F3 que falhou não envia lotes novos.
 
