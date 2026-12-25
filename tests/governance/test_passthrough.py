@@ -5,8 +5,7 @@ from stack import GATEWAY_URL, calls, compose, setting
 
 VIRTUAL_KEYS = ["GATEWAY_APP_KEY", "GATEWAY_BUDGET_KEY", "GATEWAY_RPM_KEY"]
 ROUTES = ["/anthropic/v1/messages", "/openai/v1/chat/completions", "/openai_passthrough/v1/chat/completions",
-          "/gemini/v1beta/models/x:generateContent", "/cohere/v1/chat", "/mistral/v1/chat/completions",
-          "/bedrock/model/x/invoke", "/vertex_ai/v1/x"]
+          "/gemini/v1beta/models/x:generateContent", "/cohere/v1/chat", "/mistral/v1/chat/completions"]
 
 
 def bases():

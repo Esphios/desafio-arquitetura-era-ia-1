@@ -14,20 +14,24 @@ BASE = "http://127.0.0.1:4000"
 MASTER = os.environ["LITELLM_MASTER_KEY"]
 
 # Só o que a aplicação e o roteiro usam: nada de administração nem de rotas pass-through.
-ROUTES = ["/chat/completions", "/v1/chat/completions", "/models", "/v1/models"]
+# A comparação é por prefixo: sem o "/v1", "/models" liberaria também generateContent e countTokens.
+ROUTES = ["/chat/completions", "/v1/chat/completions", "/v1/models"]
 # Só os nomes lógicos. Os destinos de fallback são escolhidos pelo router, depois da
 # autorização, e por isso não podem ser pedidos diretamente.
 CAPABILITIES = ["ticket-classification", "reply-suggestion", "topics-report", "order-extraction"]
 
-KEYS = [
+# /key/update só mexe no que é enviado: o limite ausente vai como nulo, para que um que saiu daqui
+# também saia da chave.
+NO_LIMITS = dict.fromkeys(["max_budget", "budget_duration", "rpm_limit", "tpm_limit",
+                           "max_parallel_requests"])
+KEYS = [{**NO_LIMITS, "allowed_routes": ROUTES, **spec} for spec in [
     {"key": os.environ["GATEWAY_APP_KEY"], "key_alias": "application", "models": CAPABILITIES,
-     "allowed_routes": ROUTES, "max_budget": 100, "budget_duration": "1mo"},
+     "max_budget": 100, "budget_duration": "1mo"},
     {"key": os.environ["GATEWAY_BUDGET_KEY"], "key_alias": "demo-budget",
-     "models": ["ticket-classification"], "allowed_routes": ROUTES, "max_budget": 0.0002},
+     "models": ["ticket-classification"], "max_budget": 0.0002},
     {"key": os.environ["GATEWAY_RPM_KEY"], "key_alias": "demo-rpm",
-     "models": ["ticket-classification"], "allowed_routes": ROUTES, "rpm_limit": 3},
-]
-
+     "models": ["ticket-classification"], "rpm_limit": 3},
+]]
 
 def call(path, body=None):
     request = urllib.request.Request(BASE + path, body and json.dumps(body).encode(), {
