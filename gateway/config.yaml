@@ -34,7 +34,7 @@ model_list:
       max_retries: 0
       input_cost_per_token: 0.00000015
       output_cost_per_token: 0.0000006
-  # F2: saída longa (cerca de 16 s). O prazo por tentativa cobre a geração inteira.
+  # F2: streaming. stream_timeout vale para cada leitura: até o primeiro trecho e entre trechos.
   - model_name: reply-suggestion
     litellm_params:
       model: anthropic/claude-fake-large

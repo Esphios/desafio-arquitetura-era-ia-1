@@ -1,4 +1,5 @@
 from datetime import date
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -12,11 +13,6 @@ class Classification(BaseModel):
     ticket_id: str
     category: str
     priority: str
-
-
-class ReplySuggestion(BaseModel):
-    ticket_id: str
-    suggestion: str
 
 
 class OrderData(BaseModel):
@@ -41,3 +37,19 @@ class TopicsReport(BaseModel):
     end: date
     total_tickets: int
     topics: list[Topic]
+
+
+class ReportJob(BaseModel):
+    id: str
+    period: PeriodInput
+    state: Literal["pending", "running", "done", "failed"] = "pending"
+    done: int = 0
+    total: int = 0
+    reason: str | None = None
+    result: TopicsReport | None = None
+
+
+class ReportStatus(BaseModel):
+    state: Literal["pending", "running", "failed"]
+    progress: str
+    reason: str | None = None
