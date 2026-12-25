@@ -1,6 +1,6 @@
 """Falhas mais largas: os dois large, timeout e os dois providers inteiros."""
 from stack import (CLAUDE, CLAUDE_MINI, GPT, GPT_MINI, UNAVAILABLE, attempts, call_features,
-                   calls, fail)
+                   calls, fail, restart_gateway)
 
 ALL = ("classify", "suggest", "topics", "extract")
 
@@ -37,6 +37,9 @@ def test_dois_providers_em_timeout_viram_503():
         # F2 e F3 ainda são síncronas: basta responder antes dos 30 s da borda.
         limit = 15 if task in ("classify", "extract") else 29
         assert elapsed <= limit, f"{task}: {elapsed:.1f} s"
+    # O gateway segue a cadeia de F2 e F3 depois de a aplicação desistir; reiniciar encerra
+    # essas tentativas, que senão cairiam no /admin/calls do cenário seguinte.
+    restart_gateway()
 
 
 def test_dois_providers_em_erro_viram_503_com_tentativas_exatas():

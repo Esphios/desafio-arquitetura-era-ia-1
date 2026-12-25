@@ -8,8 +8,8 @@ import json
 from stack import UNAVAILABLE, compose
 
 PROBE = '''
+import asyncio
 import json
-from fastapi.testclient import TestClient
 from helpdesk import main, ports
 
 class Fake:
@@ -20,15 +20,36 @@ class Fake:
             raise self.answer
         return self.answer
 
-client = TestClient(main.app, raise_server_exceptions=False)
+
+async def post(path, body):
+    """Chama a aplicação por ASGI, sem cliente HTTP (a imagem não traz o httpx)."""
+    sent = []
+    payload = json.dumps(body).encode()
+
+    async def receive():
+        return {"type": "http.request", "body": payload, "more_body": False}
+
+    async def send(message):
+        sent.append(message)
+
+    scope = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST",
+             "scheme": "http", "path": path, "raw_path": path.encode(), "query_string": b"",
+             "root_path": "", "headers": [(b"content-type", b"application/json")],
+             "client": ("teste", 1), "server": ("teste", 80)}
+    try:
+        await main.app(scope, receive, send)
+    except Exception:
+        pass  # erro não tratado: o 500 já foi enviado antes de a exceção subir
+    content = b"".join(m.get("body", b"") for m in sent[1:])
+    return sent[0]["status"], content
+
 ticket = {"ticket_id": "TK-1", "text": "meu pedido"}
 day = {"start": "2026-08-01", "end": "2026-08-01"}
 
 def probe(model, path, body, answer):
     setattr(main, model, Fake(answer))
-    response = client.post(path, json=body)
-    return [response.status_code, response.json() if response.status_code >= 500 and
-            response.headers["content-type"].startswith("application/json") else None]
+    status, content = asyncio.run(post(path, body))
+    return [status, json.loads(content) if content.startswith(b"{") else None]
 
 f1 = ("classification_model", "/tickets/classification", ticket)
 f2 = ("suggestion_model", "/tickets/reply-suggestion", ticket)
