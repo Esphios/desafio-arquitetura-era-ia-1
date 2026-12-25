@@ -39,7 +39,7 @@ Limitações medidas, cobertas pela aplicação e pela configuração:
 - Não há prazo total por requisição: só por tentativa. O teto total é da aplicação.
 - `stream_timeout` vale para cada leitura do stream, não só até o primeiro trecho.
 - Há rotas pass-through (ex.: `/anthropic/v1/messages`) que a chave virtual alcança se não forem restringidas, e o proxy aceita credencial mandada pelo cliente no corpo. As duas coisas são fechadas em [0008](0008-governar-o-gateway-com-tres-chaves-virtuais.md): as chaves virtuais alcançam só três rotas, e um hook recusa a credencial do cliente.
-- O orçamento é contabilizado de forma assíncrona: o proxy reserva o custo máximo antes da chamada e grava o gasto depois dela. Perto do limite, a recusa pode vir antes da hora.
+- O orçamento é contabilizado de forma assíncrona: o gasto é gravado cerca de 2 s depois da resposta, e quem o lê ou zera precisa considerar esse atraso.
 
 ## Evidência
 

@@ -8,7 +8,7 @@ Quando um provider cai, o gateway repete a chamada dentro do limite e passa para
 
 ## Diagnóstico da v1
 
-Esta seção descreve a aplicação como foi recebida: os trechos de `app/` citados e os comandos valem na tag `v1-coupled`, não no código atual. Medido em 24/12/2026 sobre o commit `a1aedd7`, com o provider simulado, pela borda. Os comandos supõem bash no Linux ou no WSL, na raiz do repositório, com o ambiente no ar. Antes e depois de cada cenário, `curl -s -X POST localhost:8090/admin/reset`.
+Esta seção descreve a aplicação como foi recebida: os trechos de `app/` citados e os comandos valem na tag `v1-coupled`, não no código atual. Medido em 25/12/2026 sobre o commit `a1aedd7`, com o provider simulado, pela borda. Os comandos supõem bash no Linux ou no WSL, na raiz do repositório, com o ambiente no ar. Antes e depois de cada cenário, `curl -s -X POST localhost:8090/admin/reset`.
 
 ### Dor 1: o relatório do mês não chega
 
@@ -22,13 +22,13 @@ curl -s "localhost:8090/admin/calls?last=100"   # repetir por cerca de 1 min
 
 Observado:
 
-- `504 Gateway Time-out` da borda em 30,03 s.
+- `504 Gateway Time-out` da borda em cerca de 30 s.
 - A aplicação continua chamando o provider depois do `504`, cerca de uma chamada a cada 10 s, sem ninguém para receber o resultado:
 
 | Tempo desde o pedido | 30 s | 42 s | 54 s | 66 s | 79 s | 91 s |
 |---|---|---|---|---|---|---|
 | Chamadas `topics` em `/admin/calls` | 4 | 5 | 6 | 7 | 9 | 10 |
-| Custo acumulado das concluídas e das entradas enviadas (US$) | 0,096 | 0,121 | 0,146 | 0,172 | 0,223 | 0,248 |
+| Custo acumulado das concluídas e das entradas enviadas (US$) | 0,096 | 0,121 | 0,146 | 0,172 | 0,222 | 0,248 |
 
   O custo usa os preços do `claude-fake-large`: US$ 3 por milhão de tokens de entrada e US$ 15 por milhão de saída.
 
@@ -56,7 +56,7 @@ curl -s -o /dev/null -w '%{http_code} ttfb=%{time_starttransfer}s total=%{time_t
 curl -s "localhost:8090/admin/calls"
 ```
 
-Observado: `200`, primeiro byte em 15,97 s e total em 15,97 s, ou seja, nada aparece antes de o texto inteiro estar pronto. Em `/admin/calls`, uma chamada `suggest` com `stream: false`, 606 tokens de saída e 15.950 ms.
+Observado: `200`, primeiro byte e total em cerca de 16 s, ou seja, nada aparece antes de o texto inteiro estar pronto. Em `/admin/calls`, uma chamada `suggest` com `stream: false`, 606 tokens de saída e cerca de 16 s.
 
 Causa: `app/helpdesk/llm.py`, linhas 20 a 26 (`call_anthropic`), chama `messages.create` sem `stream` e só devolve o texto completo; `app/helpdesk/suggestion.py`, linha 6, e a rota em `app/helpdesk/main.py` entregam um JSON único.
 
@@ -91,10 +91,10 @@ Observado com `error_500` (F3 com o período de `2026-08-01` a `2026-08-02`):
 
 | Provider derrubado | F1 | F2 | F3 | F4 | Tentativas por requisição que falhou |
 |---|---|---|---|---|---|
-| `openai` | `500` em 1,35 s | `200` em 15,96 s | `200` em 19,69 s | `500` em 1,39 s | 3 (1 chamada mais 2 retries) |
-| `anthropic` | `200` em 1,09 s | `500` em 1,33 s | `500` em 1,23 s | `200` em 1,08 s | 3 (1 chamada mais 2 retries) |
+| `openai` | `500` em cerca de 1,2 s | `200` em cerca de 16 s | `200` em cerca de 20 s | `500` em cerca de 1,4 s | 3 (1 chamada mais 2 retries) |
+| `anthropic` | `200` em cerca de 1,1 s | `500` em cerca de 1,4 s | `500` em cerca de 1,4 s | `200` em cerca de 1,1 s | 3 (1 chamada mais 2 retries) |
 
-Observado com `openai` em `timeout`: F1 e F4 recebem `504` da borda em 30,02 s e 30,01 s; F2 (15,97 s) e F3 (19,71 s) respondem `200`. A aplicação segue esperando depois do `504`: em `/admin/calls`, cada requisição faz 3 tentativas, em 0 s, 300 s e 601 s. Nas duas primeiras, o que encerrou a tentativa foi o `504` do próprio provider simulado aos 300 s; o timeout de leitura do SDK (600 s) não chegou a valer. A terceira ainda estava em andamento quando a observação terminou (cerca de 10 min depois do pedido).
+Observado com `openai` em `timeout`: F1 e F4 recebem `504` da borda em cerca de 30 s; F2 (cerca de 16 s) e F3 (cerca de 20 s) respondem `200`. A aplicação segue esperando depois do `504`: em `/admin/calls`, cada requisição faz 3 tentativas, em 0 s, 300 s e 601 s. Nas duas primeiras, o que encerrou a tentativa foi o `504` do próprio provider simulado aos 300 s; o timeout de leitura do SDK (600 s) não chegou a valer. A terceira ainda estava em andamento quando a observação terminou (cerca de 10 min depois do pedido).
 
 Padrões conferidos nos SDKs instalados no contêiner (`openai` 3.19.0 e `anthropic` 1.8.0, em `_constants.py`): `DEFAULT_TIMEOUT` com `connect=5 s` e `read=600 s`, e `DEFAULT_MAX_RETRIES = 2`. São 20 vezes a paciência da borda em uma única tentativa.
 
@@ -128,9 +128,9 @@ Observado:
 
 | Passo | Modelo em `/admin/calls` após chamar F1 |
 |---|---|
-| Arquivo alterado para `gpt-fake-mini`, depois `restart` | `gpt-fake-large` (1,12 s): o contêiner ainda tem o código antigo |
-| `up -d --build`, que recriou o `app` (cerca de 23 s) | `gpt-fake-mini` (0,42 s) |
-| Alteração desfeita e novo `up -d --build` | `gpt-fake-large` (1,12 s) |
+| Arquivo alterado para `gpt-fake-mini`, depois `restart` | `gpt-fake-large` (cerca de 1,1 s): o contêiner ainda tem o código antigo |
+| `up -d --build`, que recriou o `app` (cerca de 23 s) | `gpt-fake-mini` (cerca de 0,4 s) |
+| Alteração desfeita e novo `up -d --build` | `gpt-fake-large` (cerca de 1,1 s) |
 
 Ao final, `git diff a1aedd7 -- app/` não mostra diferença.
 
@@ -271,18 +271,18 @@ O gateway cria três chaves virtuais na subida, limitadas a `/chat/completions` 
 
 Os destinos de fallback não podem ser pedidos diretamente por chave alguma: quem os escolhe é o router do gateway.
 
-O cliente também não escolhe credencial nem destino. Um corpo com `api_key`, ou outro campo de credencial, é recusado com `400` pelo hook `gateway/guard.py`, em qualquer nível; `api_base` e `base_url` na raiz do corpo já são recusados pelo próprio LiteLLM, com `401`. Sem o hook, uma `api_key` no corpo registrava um destino novo no grupo, que passava a atender também a aplicação até o gateway reiniciar.
+O cliente também não escolhe credencial nem destino. Um corpo com `api_key`, ou outro campo de credencial, é recusado com `400` pelo hook `gateway/guard.py`, que inspeciona os objetos e as listas do JSON em qualquer profundidade (uma credencial escrita dentro de um valor em string passa com `200`, mas não registra destino nem é usada); `api_base` e `base_url` na raiz do corpo já são recusados pelo próprio LiteLLM, com `401`. Sem o hook, uma `api_key` no corpo registrava um destino novo no grupo, que passava a atender também a aplicação até o gateway reiniciar.
 
 ## Tabela de fallback
 
 | Feature | Primário com falha | Os dois `large` em erro (`429`, `5xx`) | Os dois `large` em `timeout` | Os dois `large` em `slow` | Os dois providers fora |
 |---|---|---|---|---|---|
-| F1 | equivalente | `gpt-fake-mini` (mesma saída), 6,0 s | `gpt-fake-mini`, 8,8 s | `gpt-fake-mini`, 8,8 s | `503` |
-| F2 | equivalente | `claude-fake-mini` (texto mais curto, que o atendente revisa), primeiro trecho em 6,7 s | `claude-fake-mini`, primeiro trecho em 8,7 s | `503` em 8,3 s, sem chegar ao mini | `503` antes do primeiro trecho; evento `error` depois dele |
-| F3 | equivalente | `claude-fake-mini` (mesma saída), mês inteiro em 9,9 s | `claude-fake-mini`, mês inteiro em 30,9 s | `claude-fake-mini`, mês inteiro em 30,7 s | tarefa `failed`, com o motivo |
-| F4 | equivalente | `503` em 5,3 s, sem mini: ele erra pedido ou produto em 30,7% dos 5.000 tickets | `503` em 8,4 s | `503` em 8,4 s | `503` |
+| F1 | equivalente | `gpt-fake-mini` (mesma saída), cerca de 6 s | `gpt-fake-mini`, cerca de 9 s | `gpt-fake-mini`, cerca de 9 s | `503` |
+| F2 | equivalente | `claude-fake-mini` (texto mais curto, que o atendente revisa), primeiro trecho em cerca de 6 s | `claude-fake-mini`, primeiro trecho em cerca de 9 s | `503` em cerca de 8 s, sem chegar ao mini | `503` antes do primeiro trecho; evento `error` depois dele |
+| F3 | equivalente | `claude-fake-mini` (mesma saída), mês inteiro em cerca de 10 s | `claude-fake-mini`, mês inteiro em cerca de 31 s | `claude-fake-mini`, mês inteiro em cerca de 31 s | tarefa `failed`, com o motivo |
+| F4 | equivalente | `503` em cerca de 5 s, sem mini: ele erra pedido ou produto em 30,7% dos 5.000 tickets | `503` em cerca de 8 s | `503` em cerca de 8 s | `503` |
 
-As três colunas dos dois `large` foram medidas em 24/12/2026, pela borda, com cada modelo `large` posto no modo pelo `POST /admin/failures`. Na F3, um relatório de um dia (um lote) levou 9,4 s com erro e 29,1 s com `timeout` ou `slow`.
+As três colunas dos dois `large` foram medidas em 25/12/2026, pela borda, uma requisição por vez, com cada modelo `large` posto no modo pelo `POST /admin/failures`. Na F3, um relatório de um dia (um lote) levou cerca de 8 s com erro e cerca de 30 s com `timeout` ou `slow`.
 
 O fallback vale até o primeiro trecho da F2: se o modelo cair no meio do texto, o stream termina com `event: error`, sem continuar com outro modelo. Depois de a aplicação desistir de uma chamada, o gateway pode seguir a cadeia até o fim, e essas tentativas ainda aparecem em `/admin/calls`; a tarefa da F3 que falhou não envia lotes novos.
 
@@ -291,19 +291,19 @@ A exceção da F2 é o modo `slow`: os dois `large` aceitam a conexão e passam 
 Para ver o fallback, com o ambiente no ar:
 
 ```bash
-curl -s -X POST localhost:8090/admin/reset
-curl -s -X POST localhost:8090/admin/failures -H 'Content-Type: application/json' \
+curl -s -o /dev/null -X POST localhost:8090/admin/reset
+curl -s -o /dev/null -X POST localhost:8090/admin/failures -H 'Content-Type: application/json' \
   -d '{"provider":"openai","mode":"error_500"}'
 curl -s -w ' [%{http_code} total=%{time_total}s]\n' -X POST localhost:8000/tickets/classification \
   -H 'Content-Type: application/json' -d '{"ticket_id":"TK-00042","text":"Fui cobrado duas vezes"}'
 curl -s localhost:8090/admin/calls | python3 -c 'import json,sys; d=json.load(sys.stdin); d=d["calls"] if isinstance(d,dict) else d; [print(c["provider"], c["model"], c["status"]) for c in sorted(d, key=lambda c: c["ts"])]'
-curl -s -X POST localhost:8090/admin/reset
+curl -s -o /dev/null -X POST localhost:8090/admin/reset
 ```
 
-Observado (24/12/2026):
+Observado (25/12/2026):
 
 ```text
-{"ticket_id":"TK-00042","category":"payment","priority":"high"} [200 total=3.515856s]
+{"ticket_id":"TK-00042","category":"payment","priority":"high"} [200 total=3.905s]
 openai gpt-fake-large 500
 openai gpt-fake-large 500
 anthropic claude-fake-large 200
@@ -378,7 +378,7 @@ Edite a entrada da capacidade em `gateway/config.yaml` (modelo, base URL, chave 
 O exemplo troca o primário da F1 pelo mini (mantendo os preços antigos, o que basta para a demonstração) e desfaz no final com `git checkout`:
 
 ```bash
-curl -s -X POST localhost:8090/admin/reset
+curl -s -o /dev/null -X POST localhost:8090/admin/reset
 docker inspect -f 'app iniciado em {{.State.StartedAt}}' "$(docker compose ps -q app)"
 sed -i '0,/model: openai\/gpt-fake-large/s//model: openai\/gpt-fake-mini/' gateway/config.yaml
 docker compose restart gateway && docker compose up -d --wait --no-recreate gateway
@@ -390,13 +390,13 @@ git checkout -- gateway/config.yaml
 docker compose restart gateway && docker compose up -d --wait --no-recreate gateway
 ```
 
-Observado (24/12/2026), com o `app` iniciado no mesmo instante antes e depois:
+Observado (25/12/2026), com o `app` iniciado no mesmo instante antes e depois:
 
 ```text
-app iniciado em 2026-12-25T00:26:09.448394739Z
+app iniciado em 2026-12-25T03:52:35.599417052Z
 {"ticket_id":"TK-00042","category":"payment","priority":"high"} [200]
 [{..., "provider":"openai","model":"gpt-fake-mini","task":"classify","status":200, ...}]
-app iniciado em 2026-12-25T00:26:09.448394739Z
+app iniciado em 2026-12-25T03:52:35.599417052Z
 ```
 
 ## Roteiro de governança
@@ -406,7 +406,7 @@ Recusa por orçamento e por limite de requisições, sem que a recusa chegue ao 
 ```bash
 docker compose restart gateway && docker compose up -d --wait --no-recreate gateway
 set -a; eval "$(tr -d '\r' < .env)"; set +a
-curl -s -X POST localhost:8090/admin/reset
+curl -s -o /dev/null -X POST localhost:8090/admin/reset
 chamar() {
   curl -s -w ' [%{http_code}]\n' localhost:4000/chat/completions -H "Authorization: Bearer $1" \
     -H 'Content-Type: application/json' \
@@ -427,9 +427,9 @@ chamar "$GATEWAY_RPM_KEY"; chamar "$GATEWAY_RPM_KEY"; chamar "$GATEWAY_RPM_KEY";
 chamar "$GATEWAY_RPM_KEY"; contar
 ```
 
-As pausas no orçamento são necessárias porque o LiteLLM contabiliza o gasto de forma assíncrona. Antes de cada chamada ele reserva o custo máximo possível, que aqui é o saldo inteiro, e só troca a reserva pelo custo real depois de responder: uma chamada colada na anterior é recusada antes da hora. O gasto também leva cerca de 2 s para chegar ao banco, e zerá-lo antes disso (`/key/update` com `spend: 0`) é desfeito pela gravação pendente.
+As pausas no orçamento existem porque o LiteLLM grava o gasto de forma assíncrona, cerca de 2 s depois da resposta. Pelo mesmo motivo, um gasto zerado logo depois de uma chamada (`/key/update` com `spend: 0`) é desfeito pela gravação pendente.
 
-O `cut` só encurta as linhas. Observado (25/12/2026), igual em 10 execuções seguidas (respostas aceitas e identificadores abreviados com `...`):
+O `cut` só encurta as linhas. Observado (25/12/2026), igual em duas execuções seguidas (respostas aceitas e identificadores abreviados com `...`):
 
 ```text
 {"id":"chatcmpl-...","model":"ticket-classification", ...

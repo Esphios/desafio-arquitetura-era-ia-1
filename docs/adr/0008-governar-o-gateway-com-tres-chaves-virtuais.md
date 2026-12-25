@@ -27,7 +27,7 @@ A chave virtual do LiteLLM, sozinha, não basta. Ela alcança rotas pass-through
 
 - As três só alcançam `/chat/completions`, `/v1/chat/completions` e `/v1/models`. Rotas de administração e pass-through ficam fechadas. `/models` sem o `/v1` também: a comparação é por prefixo, e ela liberaria `generateContent` e `countTokens`.
 - Os destinos de fallback não podem ser pedidos diretamente: só o router os escolhe.
-- O hook `gateway/guard.py` recusa com `400` o corpo que traga credencial ou destino, em qualquer nível. `api_base` e `base_url` na raiz o próprio LiteLLM já recusa com `401`, antes do hook.
+- O hook `gateway/guard.py` recusa com `400` o corpo que traga credencial ou destino nos objetos e listas do JSON, em qualquer profundidade. Ele não lê dentro de strings: uma credencial escrita num valor em texto passa com `200`, mas não registra destino nem é usada. `api_base` e `base_url` na raiz o próprio LiteLLM já recusa com `401`, antes do hook.
 - As chaves virtuais não são entregues ao `provider-fake`: ele recebe só as chaves dos providers.
 - `gateway/bootstrap.py` cria e atualiza as chaves a cada subida. As de demonstração voltam com gasto zero; a da aplicação mantém o gasto.
 
@@ -40,7 +40,7 @@ Orçamento da aplicação esgotado: o gateway recusa a chave antes do provider, 
 - Estourado o teto, as quatro features param até o período renovar ou o valor mudar; a saúde do `app` continua `200`, então o alerta precisa olhar o gasto.
 - O hook é código nosso dentro do gateway: a cada atualização do LiteLLM é preciso conferir se os campos que ele recusa continuam cobrindo o que o proxy aceita.
 - Os valores de demonstração dependem dos preços em `gateway/config.yaml`.
-- A contabilização é assíncrona. Antes de cada chamada o LiteLLM reserva o custo máximo possível e só o troca pelo real depois de responder, e o gasto leva cerca de 2 s para chegar ao banco. Um cliente com pouco saldo pode ser recusado antes da hora (por isso o roteiro espera 3 s entre as chamadas), e a chave da aplicação perto do teto também, sobretudo com as 34 chamadas paralelas da F3.
+- A contabilização é assíncrona: o gasto é gravado cerca de 2 s depois da resposta (por isso o roteiro espera 3 s entre as chamadas), e um `spend: 0` enviado antes disso é desfeito pela gravação pendente.
 
 ## Evidência
 

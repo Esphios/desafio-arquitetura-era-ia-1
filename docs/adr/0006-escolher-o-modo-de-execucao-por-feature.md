@@ -27,7 +27,7 @@ Contrato: entrada de um ticket, saída de dois campos curtos de valores fixos (1
 - Cabe no orçamento de latência? Sim: cerca de 1,1 s no modo normal, contra 3 s.
 - É consumível aos poucos? Não: um JSON pela metade não serve.
 
-Custo aceito: a conexão fica presa enquanto o gateway percorre a cadeia. Com os dois `large` travados, a resposta leva cerca de 8,5 s; o teto é o prazo de 13 s da aplicação.
+Custo aceito: a conexão fica presa enquanto o gateway percorre a cadeia. Com os dois `large` travados, a resposta leva cerca de 9 s; o teto é o prazo de 13 s da aplicação.
 
 Prova: a resposta chega em até 3 s, com uma chamada `classify` em `/admin/calls`.
 

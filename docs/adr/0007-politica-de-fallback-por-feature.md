@@ -46,7 +46,7 @@ O cooldown está desligado. Com um destino por nome no gateway, pular um destino
 
 ### F1: classificação, com modelo fraco
 
-`gpt-fake-large`, `claude-fake-large`, `gpt-fake-mini`. O `mini` dá a mesma saída, então é melhor que um erro. Com os dois `large` em `error_500`, `timeout` ou `slow`, a F1 responde `200` pelo `mini` (cerca de 6,3 s em `error_500` e 8,5 s nos outros dois). Sem provider algum: `503`.
+`gpt-fake-large`, `claude-fake-large`, `gpt-fake-mini`. O `mini` dá a mesma saída, então é melhor que um erro. Com os dois `large` em `error_500`, `timeout` ou `slow`, a F1 responde `200` pelo `mini` (cerca de 6 s em `error_500` e 9 s nos outros dois). Sem provider algum: `503`.
 
 ### F2: sugestão, com modelo fraco
 
