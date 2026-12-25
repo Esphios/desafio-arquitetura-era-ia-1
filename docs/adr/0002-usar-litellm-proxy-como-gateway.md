@@ -33,12 +33,12 @@ Piora e passa a ser operado:
 - Há mais um salto de rede e um banco para operar (ver [0004](0004-adicionar-postgres-para-governanca.md)).
 - Os preços dos modelos simulados precisam ser declarados por nós; sem isso o custo é zero e nenhum orçamento estoura.
 
-Limitações medidas na prova de conceito, que a aplicação e a configuração precisam cobrir nas etapas de resiliência e de fluxos:
+Limitações medidas, cobertas pela aplicação e pela configuração:
 
 - Timeout sai como `408` e erro de provider como `500`; a aplicação precisa converter para o seu contrato.
 - Não há prazo total por requisição: só por tentativa. O teto total é da aplicação.
 - `stream_timeout` vale para cada leitura do stream, não só até o primeiro trecho.
-- Há rotas pass-through (ex.: `/anthropic/v1/messages`) que a chave virtual alcança se não forem restringidas. <!-- CONFERIR-U4 -->
+- Há rotas pass-through (ex.: `/anthropic/v1/messages`) que a chave virtual alcança se não forem restringidas, e o proxy aceita credencial mandada pelo cliente no corpo. As duas coisas são fechadas em [0008](0008-governar-o-gateway-com-tres-chaves-virtuais.md).
 
 ## Evidência
 
@@ -50,4 +50,4 @@ curl -s "localhost:8090/admin/calls?last=5"
 docker compose exec app env | grep -E "GATEWAY|FAKE"
 ```
 
-Esperado: uma chamada `openai` / `gpt-fake-large`; no ambiente do `app`, só `GATEWAY_URL` e `GATEWAY_APP_KEY`. Com `docker compose stop gateway`, a mesma requisição falha e `/admin/calls` não cresce; religue com `docker compose up -d --wait`.
+Esperado: uma chamada `openai` / `gpt-fake-large`; no ambiente do `app`, só `GATEWAY_URL` e `GATEWAY_APP_KEY`. Com `docker compose stop gateway`, a mesma requisição recebe `503` e `/admin/calls` não cresce; religue com `docker compose up -d --wait`.

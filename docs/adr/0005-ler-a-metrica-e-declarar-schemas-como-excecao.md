@@ -20,6 +20,19 @@ A régua é fixa: por módulo, I = Ce / (Ce + Ca), A = classes abstratas / class
 
 A fórmula não distingue um módulo concreto que muda o tempo todo de um que quase nunca muda.
 
+Na `main`, depois dos fluxos (`metrics/results/main.csv`):
+
+| Componente | Ca | Ce | I | A | D |
+|---|---|---|---|---|---|
+| `schemas` | 7 | 0 | 0,00 | 0,00 | 1,00 |
+| `ports` | 8 | 1 | 0,11 | 0,80 | 0,09 |
+| `jobs` (novo, as tarefas da F3) | 1 | 2 | 0,67 | 0,00 | 0,33 |
+| `adapters.gateway`, `tickets` | 1 | 1 | 0,50 | 0,00 | 0,50 |
+| `classification`, `suggestion`, `extraction`, `report` | 1 | 2 | 0,67 | 0,00 | 0,33 |
+| `main` | 0 | 9 | 1,00 | 0,00 | 0,00 |
+
+`schemas` continua o único na zona de dor. Além dos tipos do contrato HTTP, ele guarda o da tarefa de relatório.
+
 ## Opções consideradas
 
 1. Declarar `schemas` estável por natureza e exigir que todo o resto fique fora da zona.
@@ -29,7 +42,7 @@ A fórmula não distingue um módulo concreto que muda o tempo todo de um que qu
 
 ## Decisão
 
-`schemas` é a única exceção. Ele só define os tipos de entrada e saída do contrato HTTP, sem dependências e sem decisão volátil: os campos das quatro features são fixados pelo negócio. A dor que a métrica aponta (muitos dependentes em algo concreto) só se manifesta se o contrato mudar, e aí os dependentes precisam mesmo mudar. Se `schemas` passar a conter regra, configuração ou nome de provider, a exceção cai.
+`schemas` é a única exceção. Ele só define os tipos de dados do contrato HTTP e da tarefa de relatório, sem dependências e sem decisão volátil: os campos das quatro features são fixados pelo negócio. A dor que a métrica aponta (muitos dependentes em algo concreto) só se manifesta se o contrato mudar, e aí os dependentes precisam mesmo mudar. Se `schemas` passar a conter regra, configuração ou nome de provider, a exceção cai.
 
 `adapters.gateway` e as features **não** são exceção: o adaptador carrega o detalhe volátil (SDK e gateway) e as features, a regra de negócio. O enunciado também os exclui.
 

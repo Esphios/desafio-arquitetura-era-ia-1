@@ -42,7 +42,7 @@ Quase todo o gasto é a F2. Com `gpt-fake-large` como primário dela, o mesmo m�
 - Estourado o teto, a chave da aplicação é recusada e as quatro features ficam sem IA até a renovação do período ou uma mudança no gateway.
 - O gasto precisa ser acompanhado durante o mês, e o teto revisto quando o volume ou os preços mudarem.
 - O teto vale sobre o custo calculado com os preços declarados em `gateway/config.yaml`; preço errado ali é teto errado.
-- Na `v2-decoupled`, a chave ainda não tem teto, e as rotas pass-through do gateway não estão bloqueadas para ela. O teto, o período mensal e a restrição de rotas dependem da etapa de governança. <!-- CONFERIR-U4 -->
+- O teto e o período mensal estão na chave da aplicação, que também não alcança as rotas pass-through do gateway (ver [0008](0008-governar-o-gateway-com-tres-chaves-virtuais.md)). Na tag `v2-decoupled`, anterior à governança, nada disso existia.
 
 ## Evidência
 
@@ -57,11 +57,9 @@ curl -s "localhost:8090/admin/calls?last=5"
 
 Esperado: uma chamada `anthropic` / `claude-fake-large`; custo = `input_tokens` x 3 / 1.000.000 + `output_tokens` x 15 / 1.000.000.
 
-Teto configurado na chave da aplicação (esperado: `max_budget` 100):
+Teto configurado na chave da aplicação (esperado: `max_budget` 100 e `budget_duration` `1mo`):
 
 ```bash
 curl -s "localhost:4000/key/info?key=sk-fake-application-0001" \
   -H "Authorization: Bearer sk-fake-master-0001"
 ```
-
-<!-- CONFERIR-U4 -->

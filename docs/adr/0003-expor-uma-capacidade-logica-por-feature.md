@@ -25,9 +25,9 @@ A aplicação pede uma de quatro capacidades, cada nome escrito uma única vez e
 | `topics-report` | F3 | `claude-fake-large` | `gpt-fake-large` | `claude-fake-mini` |
 | `order-extraction` | F4 | `gpt-fake-large` | `claude-fake-large` | nenhum |
 
-Os primários são os que a v1 usava, para a refatoração não mudar o comportamento; os dois `large` são equivalentes. O modelo fraco fica no provider do primário. Na `v2-decoupled` só a coluna do primário está configurada; equivalentes e modelos fracos entram com a resiliência. <!-- CONFERIR-U4 -->
+Os primários são os que a v1 usava, para a refatoração não mudar o comportamento; os dois `large` são equivalentes. O modelo fraco fica no provider do primário. As três colunas estão em `gateway/config.yaml`; a tag `v2-decoupled` tinha só a do primário.
 
-Quando e como passar de um destino a outro é a política de fallback, registrada no ADR 0007.
+Quando e como passar de um destino a outro é a política de fallback, registrada no [ADR 0007](0007-politica-de-fallback-por-feature.md).
 
 ## Consequências
 
@@ -42,6 +42,7 @@ Quando e como passar de um destino a outro é a política de fallback, registrad
 Troca do modelo da classificação (a primeira entrada do arquivo), sem tocar no `app`. Em uso real, os dois preços da entrada também mudam.
 
 ```bash
+docker inspect -f '{{.State.StartedAt}}' "$(docker compose ps -q app)"
 sed -i '0,/openai\/gpt-fake-large/s//openai\/gpt-fake-mini/' gateway/config.yaml
 docker compose restart gateway && docker compose up -d --wait
 curl -s -X POST localhost:8090/admin/reset
@@ -50,6 +51,7 @@ curl -s -X POST localhost:8000/tickets/classification -H 'Content-Type: applicat
 curl -s "localhost:8090/admin/calls?last=1"
 git checkout -- gateway/config.yaml
 docker compose restart gateway && docker compose up -d --wait
+docker inspect -f '{{.State.StartedAt}}' "$(docker compose ps -q app)"
 ```
 
-Esperado: `gpt-fake-mini` no `/admin/calls`, com `StartedAt` do contêiner `app` inalterado. <!-- CONFERIR-U4 -->
+Esperado: `gpt-fake-mini` no `/admin/calls`, e o mesmo `StartedAt` do contêiner `app` antes e depois.

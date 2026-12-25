@@ -29,8 +29,8 @@ Na prova de conceito (24/12/2026), o gateway ficou saudável em 25,57 s com banc
 - Mais um serviço, uma senha e um volume para operar, com backup e atualização de versão se isto for além do ambiente local.
 - O gateway só sobe depois do banco, o que alonga a subida.
 - Remover o volume (`docker compose down -v`) zera o gasto acumulado: quem opera o ambiente pode zerar o teto.
-- Na `v2-decoupled`, trocar `GATEWAY_APP_KEY` no `.env` mantendo o volume deixa o gateway `unhealthy`; a subida precisa convergir para o valor atual. <!-- CONFERIR-U4 -->
-- Nesta tag só a chave da aplicação existe, sem orçamento nem limite; as chaves de demonstração e os valores entram com a governança (ADR 0008). <!-- CONFERIR-U4 -->
+- Trocar o valor de uma chave no `.env` mantendo o volume revoga a antiga e cria a nova na subida, e o gasto da chave trocada recomeça do zero.
+- As chaves, os valores e as rotas permitidas são decididos em [0008](0008-governar-o-gateway-com-tres-chaves-virtuais.md).
 
 ## Evidência
 
