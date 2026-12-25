@@ -110,14 +110,17 @@ Os eventos são separados por uma linha em branco. A aplicação só envia o `20
 ```bash
 curl -s -X POST localhost:8090/admin/failures -H 'Content-Type: application/json' \
   -d '{"provider":"anthropic","model":"claude-fake-large","mode":"midstream_error"}'
+curl -sN -X POST localhost:8000/tickets/reply-suggestion -H 'Content-Type: application/json' \
+  -d '{"ticket_id":"TK-00042","text":"Meu pedido #481516 não chegou e já passou do prazo, urgente"}'
+curl -s -X POST localhost:8090/admin/reset
 ```
 
 ### F3: pedido, status e resultado
 
 ```bash
 curl -s -D- -o /dev/null -X POST localhost:8000/reports/topics -H 'Content-Type: application/json' \
-  -d '{"start":"2026-08-01","end":"2026-08-31"}'      # 202, Location e Retry-After: 5
-ID=...   # o final do Location
+  -d '{"start":"2026-08-01","end":"2026-08-31"}' | tee /tmp/f3.txt      # 202, Location e Retry-After: 5
+ID=$(sed -n 's|^location: .*/||Ip' /tmp/f3.txt | tr -d '\r')
 curl -s -w ' [%{http_code}]\n' localhost:8000/reports/topics/status/$ID   # 200 enquanto pending, running ou failed
 curl -s -D- -o /dev/null localhost:8000/reports/topics/status/$ID          # 303 com Location quando pronto
 curl -s localhost:8000/reports/topics/$ID                                  # o relatório
@@ -133,7 +136,7 @@ Os gráficos A × I ficam em `metrics/results/`, um por medição, todos feitos 
 |---|---|---|
 | [`v1-coupled`](metrics/results/v1-coupled.svg) | `config` (D=1,00), `llm` (D=0,80), `schemas` (D=1,00) | configuração e cliente dos providers são concretos e todas as features dependem deles |
 | [`v2-decoupled`](metrics/results/v2-decoupled.svg) | `schemas` (D=1,00) | `config` e `llm` saíram; as features passaram a depender de `ports`, abstrato e estável (A=1,00, I=0,00) |
-| [`main`](metrics/results/main.svg) | `schemas` (D=1,00) | os fluxos acrescentaram `jobs`, concreto, mas com I=0,67; `ports` ganhou as portas de streaming, lote e tarefas (A=0,83, D=0,06) |
+| [`main`](metrics/results/main.svg) | `schemas` (D=1,00) | os fluxos acrescentaram `jobs`, concreto, mas com I=0,67; `ports` ganhou as portas de streaming e de tarefas (A=0,80, D=0,09) |
 
 `schemas` é a única exceção: são os tipos de dados do contrato HTTP e da tarefa, estáveis por natureza.
 

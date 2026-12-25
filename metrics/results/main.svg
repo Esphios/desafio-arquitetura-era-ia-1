@@ -40,8 +40,8 @@
 <text x="515.7" y="653.0" class="label" text-anchor="start">jobs</text>
 <line x1="720.0" y1="700.0" x2="713.0" y2="691.0" stroke="#999999"/>
 <text x="711.0" y="695.0" class="label" text-anchor="end">main</text>
-<line x1="151.1" y1="166.7" x2="158.1" y2="157.7" stroke="#999999"/>
-<text x="160.1" y="161.7" class="label" text-anchor="start">ports</text>
+<line x1="151.1" y1="188.0" x2="158.1" y2="179.0" stroke="#999999"/>
+<text x="160.1" y="183.0" class="label" text-anchor="start">ports</text>
 <line x1="506.7" y1="700.0" x2="513.7" y2="635.0" stroke="#999999"/>
 <text x="515.7" y="639.0" class="label" text-anchor="start">report</text>
 <line x1="80.0" y1="700.0" x2="87.0" y2="691.0" stroke="#999999"/>
@@ -55,7 +55,7 @@
 <circle class="point" cx="506.7" cy="700.0" r="5" fill="#1f4e99"><title>extraction</title></circle>
 <circle class="point" cx="506.7" cy="700.0" r="5" fill="#1f4e99"><title>jobs</title></circle>
 <circle class="point" cx="720.0" cy="700.0" r="5" fill="#1f4e99"><title>main</title></circle>
-<circle class="point" cx="151.1" cy="166.7" r="5" fill="#1f4e99"><title>ports</title></circle>
+<circle class="point" cx="151.1" cy="188.0" r="5" fill="#1f4e99"><title>ports</title></circle>
 <circle class="point" cx="506.7" cy="700.0" r="5" fill="#1f4e99"><title>report</title></circle>
 <circle class="point" cx="80.0" cy="700.0" r="5" fill="#1f4e99"><title>schemas</title></circle>
 <circle class="point" cx="506.7" cy="700.0" r="5" fill="#1f4e99"><title>suggestion</title></circle>

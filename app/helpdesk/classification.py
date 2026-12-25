@@ -9,9 +9,9 @@ CATEGORIES = {"delivery", "payment", "exchange_return", "product_defect", "other
 PRIORITIES = {"low", "medium", "high"}
 
 
-def classify(ticket: TicketInput, model: TextModel) -> Classification:
+async def classify(ticket: TicketInput, model: TextModel) -> Classification:
     try:
-        data = json.loads(model.generate("classify", ticket.text))
+        data = json.loads(await model.generate("classify", ticket.text))
         result = Classification(ticket_id=ticket.ticket_id, category=data["category"],
                                 priority=data["priority"])
     except (ValueError, TypeError, KeyError) as error:
