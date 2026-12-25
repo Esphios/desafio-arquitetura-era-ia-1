@@ -46,23 +46,26 @@ Orçamento da aplicação esgotado: o gateway recusa a chave antes do provider, 
 
 Recusa por orçamento e por limite, sem chamada ao provider: Roteiro de governança do README.
 
-Credencial do cliente e rota fora da lista (esperado: `400` na primeira, `401` ou `403` na segunda e nenhuma chamada em `/admin/calls`):
+Credencial do cliente e rota fora da lista (esperado, nesta ordem: `400` pelo hook; `401` do próprio LiteLLM para `api_base` na raiz; `403` na rota pass-through; nenhuma chamada em `/admin/calls`):
 
 ```bash
-set -a; . ./.env; set +a
+set -a; eval "$(tr -d '\r' < .env)"; set +a
 curl -s -X POST localhost:8090/admin/reset
 curl -s -w ' [%{http_code}]\n' localhost:4000/chat/completions \
-  -H "Authorization: Bearer $GATEWAY_BUDGET_KEY" -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer $GATEWAY_APP_KEY" -H 'Content-Type: application/json' \
   -d '{"model":"ticket-classification","api_key":"x0","messages":[{"role":"user","content":"TASK: classify\nFui cobrado duas vezes"}]}'
+curl -s -w ' [%{http_code}]\n' localhost:4000/chat/completions \
+  -H "Authorization: Bearer $GATEWAY_APP_KEY" -H 'Content-Type: application/json' \
+  -d '{"model":"ticket-classification","api_base":"http://provider-fake:8090/openai/v1","messages":[]}'
 curl -s -w ' [%{http_code}]\n' localhost:4000/anthropic/v1/messages \
-  -H "Authorization: Bearer $GATEWAY_BUDGET_KEY" -H 'Content-Type: application/json' -d '{}'
+  -H "Authorization: Bearer $GATEWAY_APP_KEY" -H 'Content-Type: application/json' -d '{}'
 curl -s 'localhost:8090/admin/calls?last=5'; echo
 ```
 
 Orçamento da aplicação esgotado (o reinício do gateway devolve o teto de US$ 100):
 
 ```bash
-set -a; . ./.env; set +a
+set -a; eval "$(tr -d '\r' < .env)"; set +a
 chamar() {
   curl -s -w ' [%{http_code}]\n' -X POST localhost:8000/tickets/classification \
     -H 'Content-Type: application/json' -d '{"ticket_id":"TK-00042","text":"Fui cobrado duas vezes"}'

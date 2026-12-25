@@ -405,7 +405,7 @@ Recusa por orçamento e por limite de requisições, sem que a recusa chegue ao 
 
 ```bash
 docker compose restart gateway && docker compose up -d --wait --no-recreate gateway
-set -a; . ./.env; set +a
+set -a; eval "$(tr -d '\r' < .env)"; set +a
 curl -s -X POST localhost:8090/admin/reset
 chamar() {
   curl -s -w ' [%{http_code}]\n' localhost:4000/chat/completions -H "Authorization: Bearer $1" \
