@@ -134,6 +134,10 @@ router_settings:
     - topics-report: [topics-report-equivalent, topics-report-mini]
     - order-extraction: [order-extraction-equivalent]
 
+litellm_settings:
+  # Recusa credencial ou base mandada pelo cliente (gateway/guard.py).
+  callbacks: guard.credential_guard
+
 general_settings:
   master_key: os.environ/LITELLM_MASTER_KEY
   database_url: os.environ/DATABASE_URL

@@ -5,8 +5,7 @@ from stack import GATEWAY_URL, calls, compose, setting
 
 VIRTUAL_KEYS = ["GATEWAY_APP_KEY", "GATEWAY_BUDGET_KEY", "GATEWAY_RPM_KEY"]
 ROUTES = ["/anthropic/v1/messages", "/openai/v1/chat/completions", "/openai_passthrough/v1/chat/completions",
-          "/gemini/v1beta/models/x:generateContent", "/cohere/v1/chat", "/mistral/v1/chat/completions",
-          "/bedrock/model/x/invoke", "/vertex_ai/v1/x"]
+          "/gemini/v1beta/models/x:generateContent", "/cohere/v1/chat", "/mistral/v1/chat/completions"]
 
 
 def bases():
@@ -21,6 +20,18 @@ def test_bases_dos_providers_nao_apontam_para_fora():
     outside = {name: url for name, url in env.items()
                if not url.startswith(("http://provider-fake:8090/", "http://127.0.0.1:9"))}
     assert not outside
+
+
+# Variável que aponta a base de cada rota para dentro do compose. Sem uma, a rota só é testada na
+# rede sem internet (test_passthrough_offline.py).
+BASES = {"anthropic": "ANTHROPIC_API_BASE", "openai": "OPENAI_API_BASE",
+         "openai_passthrough": "OPENAI_API_BASE", "gemini": "GEMINI_API_BASE",
+         "cohere": "COHERE_API_BASE", "mistral": "MISTRAL_API_BASE"}
+
+
+def test_toda_rota_testada_aqui_tem_base_local():
+    env = bases()
+    assert not [route for route in ROUTES if BASES.get(route.split("/")[1]) not in env]
 
 
 def test_chaves_virtuais_nao_alcancam_passthrough():

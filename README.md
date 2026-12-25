@@ -25,7 +25,7 @@ A aplicação conhece só os nomes da primeira coluna. O resto está em `gateway
 
 Tentativas, por destino e só no gateway (o SDK da aplicação usa `max_retries=0`): até 2 em `429` e `5xx`, com espera entre elas; 1 em timeout. Não há cooldown: cada requisição volta a tentar o primário.
 
-O gateway cria três chaves virtuais na subida, limitadas às rotas de chat e de listagem de modelos (as rotas pass-through ficam fechadas):
+O gateway cria três chaves virtuais na subida, limitadas a `/chat/completions` (com ou sem `/v1`) e à listagem em `/v1/models`. Ficam fechadas as demais rotas, entre elas `/models` sem o `/v1` (que liberaria também `generateContent` e `countTokens`) e as pass-through.
 
 | Chave (variável) | Capacidades | Limite |
 |---|---|---|
@@ -35,18 +35,22 @@ O gateway cria três chaves virtuais na subida, limitadas às rotas de chat e de
 
 Os destinos de fallback não podem ser pedidos diretamente por chave alguma: quem os escolhe é o router do gateway.
 
+O cliente também não escolhe credencial nem destino. Um corpo com `api_key`, ou outro campo de credencial, é recusado com `400` pelo hook `gateway/guard.py`, em qualquer nível; `api_base` e `base_url` na raiz do corpo já são recusados pelo próprio LiteLLM, com `401`. Sem o hook, uma `api_key` no corpo registrava um destino novo no grupo, que passava a atender também a aplicação até o gateway reiniciar.
+
 ## Tabela de fallback
 
-| Feature | Primário com falha | Os dois `large` com falha | Os dois providers fora |
-|---|---|---|---|
-| F1 | equivalente | `gpt-fake-mini` (mesma saída) | `503` |
-| F2 | equivalente | `claude-fake-mini` (texto mais curto, que o atendente revisa) | `503` antes do primeiro trecho; evento `error` depois dele |
-| F3 | equivalente | `claude-fake-mini` (mesma saída) | tarefa `failed`, com o motivo |
-| F4 | equivalente | `503`, sem mini: ele erra pedido ou produto em 30,7% dos 5.000 tickets | `503` |
+| Feature | Primário com falha | Os dois `large` em erro (`429`, `5xx`) | Os dois `large` em `timeout` | Os dois `large` em `slow` | Os dois providers fora |
+|---|---|---|---|---|---|
+| F1 | equivalente | `gpt-fake-mini` (mesma saída), 6,0 s | `gpt-fake-mini`, 8,8 s | `gpt-fake-mini`, 8,8 s | `503` |
+| F2 | equivalente | `claude-fake-mini` (texto mais curto, que o atendente revisa), primeiro trecho em 6,7 s | `claude-fake-mini`, primeiro trecho em 8,7 s | `503` em 8,3 s, sem chegar ao mini | `503` antes do primeiro trecho; evento `error` depois dele |
+| F3 | equivalente | `claude-fake-mini` (mesma saída), mês inteiro em 9,9 s | `claude-fake-mini`, mês inteiro em 30,9 s | `claude-fake-mini`, mês inteiro em 30,7 s | tarefa `failed`, com o motivo |
+| F4 | equivalente | `503` em 5,3 s, sem mini: ele erra pedido ou produto em 30,7% dos 5.000 tickets | `503` em 8,4 s | `503` em 8,4 s | `503` |
+
+As três colunas dos dois `large` foram medidas em 24/12/2026, pela borda, com cada modelo `large` posto no modo pelo `POST /admin/failures`. Na F3, um relatório de um dia (um lote) levou 9,4 s com erro e 29,1 s com `timeout` ou `slow`.
 
 O fallback vale até o primeiro trecho da F2: se o modelo cair no meio do texto, o stream termina com `event: error`, sem continuar com outro modelo. Depois de a aplicação desistir de uma chamada, o gateway pode seguir a cadeia até o fim, e essas tentativas ainda aparecem em `/admin/calls`; a tarefa da F3 que falhou não envia lotes novos.
 
-Limitação da F2 em streaming: se os dois `large` aceitarem a conexão e passarem dos 4 s sem entregar o primeiro trecho (modo `slow` nos dois), o gateway não chega ao mini e o cliente recebe `503` em cerca de 9 s. Com erro (`429`, `5xx`) ou sem resposta alguma (`timeout`) nos dois, o mini responde.
+A exceção da F2 é o modo `slow`: os dois `large` aceitam a conexão e passam dos 4 s sem entregar o primeiro trecho, e o gateway não tenta o mini. Em `/admin/calls` ficam só as duas chamadas aos `large`.
 
 Para ver o fallback, com o ambiente no ar:
 
@@ -187,7 +191,8 @@ contar() {
 }
 
 # Orçamento: duas passam, a terceira estoura
-chamar "$GATEWAY_BUDGET_KEY"; chamar "$GATEWAY_BUDGET_KEY"; contar
+# (a pausa espera o gateway registrar o gasto da chamada anterior)
+chamar "$GATEWAY_BUDGET_KEY"; sleep 3; chamar "$GATEWAY_BUDGET_KEY"; sleep 3; contar
 chamar "$GATEWAY_BUDGET_KEY"; contar
 
 # Limite: três passam, a quarta é recusada
@@ -195,7 +200,9 @@ chamar "$GATEWAY_RPM_KEY"; chamar "$GATEWAY_RPM_KEY"; chamar "$GATEWAY_RPM_KEY";
 chamar "$GATEWAY_RPM_KEY"; contar
 ```
 
-O `cut` só encurta as linhas. Observado (24/12/2026), igual em duas execuções seguidas (respostas aceitas e identificadores abreviados com `...`):
+As pausas no orçamento são necessárias porque o LiteLLM contabiliza o gasto de forma assíncrona. Antes de cada chamada ele reserva o custo máximo possível, que aqui é o saldo inteiro, e só troca a reserva pelo custo real depois de responder: uma chamada colada na anterior é recusada antes da hora. O gasto também leva cerca de 2 s para chegar ao banco, e zerá-lo antes disso (`/key/update` com `spend: 0`) é desfeito pela gravação pendente.
+
+O `cut` só encurta as linhas. Observado (25/12/2026), igual em 10 execuções seguidas (respostas aceitas e identificadores abreviados com `...`):
 
 ```text
 {"id":"chatcmpl-...","model":"ticket-classification", ...
@@ -390,11 +397,11 @@ Se o compose foi subido com outro nome de projeto (`-p`), informe o nome em `COM
 
 ### Testes de resiliência e de governança
 
-`tests/resilience/` provoca as falhas no provider simulado e confere as tentativas em `/admin/calls`. `tests/governance/` confere chaves, recusas, rotas, reinício e troca de modelo (edita `gateway/config.yaml` e o restaura). Rodam contra o compose no ar, reiniciam o `gateway` algumas vezes e não podem rodar em paralelo entre si nem com as outras suítes.
+`tests/resilience/` provoca as falhas no provider simulado e confere as tentativas em `/admin/calls`. `tests/governance/` confere chaves, recusas, rotas, reinício e troca de modelo (edita `gateway/config.yaml` e o restaura). Rodam contra o compose no ar, reiniciam o `gateway` algumas vezes e não podem rodar em paralelo entre si nem com as outras suítes. As rotas pass-through sem base local (Bedrock, Vertex e Langfuse) só são chamadas numa segunda cópia do gateway, em rede sem internet (`tests/compose.offline.yaml`), que o próprio teste sobe e derruba.
 
 ```bash
-pytest tests/resilience -q     # cerca de 3 min
-pytest tests/governance -q     # cerca de 2 min 30 s
+pytest tests/resilience -q     # cerca de 4 min
+pytest tests/governance -q     # cerca de 7 min
 ```
 
 ### Testes dos fluxos

@@ -1,10 +1,16 @@
 """Chaves virtuais: o que cada uma pode, e recusas que não chegam ao provider."""
+import time
+
 import httpx
 import pytest
 
 from stack import GATEWAY_URL, TICKET, calls, compose, restart_gateway, setting
 
 CHAT = f"{GATEWAY_URL}/chat/completions"
+# O gasto chega ao banco cerca de 2 s depois da resposta, e a reserva feita antes da chamada também
+# só é conciliada depois dela. Sem esperar, a chamada seguinte é recusada antes da hora e um gasto
+# zerado volta.
+SPEND_SETTLES = 3
 
 
 def bearer(name):
@@ -23,7 +29,7 @@ def chat(key, model="ticket-classification"):
     return httpx.post(CHAT, json=body, headers=bearer(key), timeout=30)
 
 
-def until_refused(key, limit):
+def until_refused(key, limit, pause=0):
     """Chama até a recusa; devolve (aceitas, resposta recusada). Confere o /admin/calls."""
     before, accepted = len(calls()), 0
     for _ in range(limit):
@@ -31,6 +37,7 @@ def until_refused(key, limit):
         if response.status_code != 200:
             break
         accepted += 1
+        time.sleep(pause)
     assert response.status_code == 429, f"sem recusa em {limit} chamadas: {response.text}"
     assert len(calls()) == before + accepted
     for _ in range(2):
@@ -73,10 +80,11 @@ def test_aplicacao_nao_administra_o_gateway():
 
 
 def test_orcamento_recusa_antes_do_provider():
+    time.sleep(SPEND_SETTLES)  # gasto de um teste anterior ainda por gravar
     for _ in range(2):
         httpx.post(f"{GATEWAY_URL}/key/update", headers=bearer("LITELLM_MASTER_KEY"), timeout=10,
                    json={"key": setting("GATEWAY_BUDGET_KEY"), "spend": 0}).raise_for_status()
-        accepted, response = until_refused("GATEWAY_BUDGET_KEY", 5)
+        accepted, response = until_refused("GATEWAY_BUDGET_KEY", 5, SPEND_SETTLES)
         assert accepted == 2
         error = response.json()["error"]
         assert error["type"] == "budget_exceeded" and "Budget has been exceeded" in error["message"]
