@@ -10,17 +10,17 @@ Serviços do compose: `edge` (nginx em `localhost:8000`, que encerra com `504` a
 
 O único componente que chama o gateway é `adapters.gateway` (`app/helpdesk/adapters/gateway.py`). As features conhecem só as portas de `app/helpdesk/ports.py`, e `app/helpdesk/main.py` monta tudo. O plano e as medições estão em `docs/refactoring-plan.md`.
 
-Estado atual: as quatro features seguem síncronas, como na v1. O gateway faz retry e fallback, governa as chaves, e a aplicação tem prazo em toda chamada: quando nenhum modelo responde, o cliente recebe `503` com `{"detail": "..."}`, e resposta de modelo fora do contrato vira `502`. O relatório do mês inteiro ainda recebe `504` da borda, porque continua síncrono.
+Estado atual: cada feature tem o seu modo de execução (seção [Fluxos](#fluxos)): F1 e F4 síncronas, F2 em streaming e F3 assíncrona. O gateway faz retry e fallback, governa as chaves, e a aplicação tem prazo em toda chamada. Quando nenhum modelo responde, o cliente recebe um erro explícito (`503`, evento `error` na F2 já iniciada ou estado `failed` na F3), nunca `504` da borda.
 
 ## Tabela de capacidades
 
 A aplicação conhece só os nomes da primeira coluna. O resto está em `gateway/config.yaml`.
 
-| Capacidade | Feature | Primário | Equivalente | Mini | Prazo por tentativa no gateway | Prazo total na aplicação |
+| Capacidade | Feature | Primário | Equivalente | Mini | Prazo por tentativa no gateway | Prazo na aplicação |
 |---|---|---|---|---|---|---|
 | `ticket-classification` | F1 `POST /tickets/classification` | `openai` / `gpt-fake-large` | `anthropic` / `claude-fake-large` | `openai` / `gpt-fake-mini` | 4 s | 13 s |
-| `reply-suggestion` | F2 `POST /tickets/reply-suggestion` | `anthropic` / `claude-fake-large` | `openai` / `gpt-fake-large` | `anthropic` / `claude-fake-mini` | 20 s (4 s em streaming) | 25 s |
-| `topics-report` | F3 `POST /reports/topics`, 1 chamada a cada 150 tickets | `anthropic` / `claude-fake-large` | `openai` / `gpt-fake-large` | `anthropic` / `claude-fake-mini` | 13 s | 25 s por lote |
+| `reply-suggestion` | F2 `POST /tickets/reply-suggestion` | `anthropic` / `claude-fake-large` | `openai` / `gpt-fake-large` | `anthropic` / `claude-fake-mini` | 4 s por leitura (streaming) | 13 s até o primeiro trecho e, depois, 13 s por pausa |
+| `topics-report` | F3 `POST /reports/topics`, 1 chamada a cada 150 tickets | `anthropic` / `claude-fake-large` | `openai` / `gpt-fake-large` | `anthropic` / `claude-fake-mini` | 13 s | 50 s por lote e 55 s na tarefa toda |
 | `order-extraction` | F4 `POST /tickets/extraction` | `openai` / `gpt-fake-large` | `anthropic` / `claude-fake-large` | nenhum | 4 s | 13 s |
 
 Tentativas, por destino e só no gateway (o SDK da aplicação usa `max_retries=0`): até 2 em `429` e `5xx`, com espera entre elas; 1 em timeout. Não há cooldown: cada requisição volta a tentar o primário.
@@ -40,14 +40,13 @@ Os destinos de fallback não podem ser pedidos diretamente por chave alguma: que
 | Feature | Primário com falha | Os dois `large` com falha | Os dois providers fora |
 |---|---|---|---|
 | F1 | equivalente | `gpt-fake-mini` (mesma saída) | `503` |
-| F2 | equivalente | `claude-fake-mini` (texto mais curto, que o atendente revisa) | `503` |
-| F3 | equivalente | `claude-fake-mini` (mesma saída) | `503` |
+| F2 | equivalente | `claude-fake-mini` (texto mais curto, que o atendente revisa) | `503` antes do primeiro trecho; evento `error` depois dele |
+| F3 | equivalente | `claude-fake-mini` (mesma saída) | tarefa `failed`, com o motivo |
 | F4 | equivalente | `503`, sem mini: ele erra pedido ou produto em 30,7% dos 5.000 tickets | `503` |
 
-Limitações desta etapa, com a F2 e a F3 ainda síncronas:
+O fallback vale até o primeiro trecho da F2: se o modelo cair no meio do texto, o stream termina com `event: error`, sem continuar com outro modelo. Depois de a aplicação desistir de uma chamada, o gateway pode seguir a cadeia até o fim, e essas tentativas ainda aparecem em `/admin/calls`; a tarefa da F3 que falhou não envia lotes novos.
 
-- F2 com o primário travado (`timeout`) responde `503` aos 25 s: o prazo por tentativa (20 s) precisa cobrir a geração inteira, e não sobra tempo para o equivalente.
-- Depois de a aplicação desistir, o gateway segue a cadeia de fallback até o fim, e essas tentativas ainda aparecem em `/admin/calls`.
+Limitação da F2 em streaming: se os dois `large` aceitarem a conexão e passarem dos 4 s sem entregar o primeiro trecho (modo `slow` nos dois), o gateway não chega ao mini e o cliente recebe `503` em cerca de 9 s. Com erro (`429`, `5xx`) ou sem resposta alguma (`timeout`) nos dois, o mini responde.
 
 Para ver o fallback, com o ambiente no ar:
 
@@ -69,6 +68,74 @@ openai gpt-fake-large 500
 openai gpt-fake-large 500
 anthropic claude-fake-large 200
 ```
+
+## Fluxos
+
+| Feature | Modo | Por quê | Limite pela borda |
+|---|---|---|---|
+| F1 classificar | síncrono | há alguém esperando e a resposta é curta | resposta em até 3 s no modo normal |
+| F2 sugerir | streaming SSE | o texto leva cerca de 16 s e pode ser lido aos poucos | primeiro trecho em até 1,5 s |
+| F3 relatório | Asynchronous Request-Reply | o mês são 34 chamadas, acima dos 30 s da borda | `202` em até 1 s |
+| F4 extrair | síncrono | há alguém esperando e a resposta é curta | resposta, ou `503`, em até 15 s |
+
+Com o ambiente no ar, pela borda:
+
+### F1 e F4
+
+```bash
+curl -s -X POST localhost:8000/tickets/classification -H 'Content-Type: application/json' \
+  -d '{"ticket_id":"TK-00042","text":"Meu pedido #481516 não chegou e já passou do prazo, urgente"}'
+curl -s -X POST localhost:8000/tickets/extraction -H 'Content-Type: application/json' \
+  -d '{"ticket_id":"TK-00042","text":"Meu pedido #481516 não chegou e já passou do prazo, urgente"}'
+```
+
+### F2: streaming
+
+```bash
+curl -N -X POST localhost:8000/tickets/reply-suggestion -H 'Content-Type: application/json' \
+  -d '{"ticket_id":"TK-00042","text":"Meu pedido #481516 não chegou e já passou do prazo, urgente"}'
+```
+
+A resposta é `200` com `Content-Type: text/event-stream`, um evento por trecho e um evento final:
+
+```text
+data: {"chunk": "Olá!"}
+data: ...
+event: end
+data: {"ticket_id": "TK-00042"}
+```
+
+Os eventos são separados por uma linha em branco. A aplicação só envia o `200` depois do primeiro trecho, então uma falha anterior é um `503` comum. Uma falha no meio termina o stream com `event: error` e `data: {"ticket_id": "TK-00042", "message": "A geração foi interrompida"}`, o que se reproduz com:
+
+```bash
+curl -s -X POST localhost:8090/admin/failures -H 'Content-Type: application/json' \
+  -d '{"provider":"anthropic","model":"claude-fake-large","mode":"midstream_error"}'
+```
+
+### F3: pedido, status e resultado
+
+```bash
+curl -s -D- -o /dev/null -X POST localhost:8000/reports/topics -H 'Content-Type: application/json' \
+  -d '{"start":"2026-08-01","end":"2026-08-31"}'      # 202, Location e Retry-After: 5
+ID=...   # o final do Location
+curl -s -w ' [%{http_code}]\n' localhost:8000/reports/topics/status/$ID   # 200 enquanto pending, running ou failed
+curl -s -D- -o /dev/null localhost:8000/reports/topics/status/$ID          # 303 com Location quando pronto
+curl -s localhost:8000/reports/topics/$ID                                  # o relatório
+```
+
+O status responde `{"state":"running","progress":"1800/5000"}` (tickets já resumidos sobre o total) e, em `failed`, acrescenta `reason`. Identificador desconhecido, ou resultado que ainda não existe, é `404`. A tarefa roda dentro da própria aplicação, com o estado em memória: reiniciar o `app` descarta os relatórios, e um cliente que consulta um identificador antigo recebe `404`.
+
+## Métrica
+
+Os gráficos A × I ficam em `metrics/results/`, um por medição, todos feitos pelo mesmo script:
+
+| Medição | Componentes na zona de dor | Leitura |
+|---|---|---|
+| [`v1-coupled`](metrics/results/v1-coupled.svg) | `config` (D=1,00), `llm` (D=0,80), `schemas` (D=1,00) | configuração e cliente dos providers são concretos e todas as features dependem deles |
+| [`v2-decoupled`](metrics/results/v2-decoupled.svg) | `schemas` (D=1,00) | `config` e `llm` saíram; as features passaram a depender de `ports`, abstrato e estável (A=1,00, I=0,00) |
+| [`main`](metrics/results/main.svg) | `schemas` (D=1,00) | os fluxos acrescentaram `jobs`, concreto, mas com I=0,67; `ports` ganhou as portas de streaming, lote e tarefas (A=0,83, D=0,06) |
+
+`schemas` é a única exceção: são os tipos de dados do contrato HTTP e da tarefa, estáveis por natureza.
 
 ## Troca de modelo
 
@@ -300,7 +367,7 @@ pip install -r tests/requirements.txt
 pytest tests/characterization -q
 ```
 
-Leva cerca de 1 min 30 s, quase todo em sugestões e relatório (o modelo simulado tem latência real). No início da sessão ela chama `POST /admin/reset` no provider simulado, para partir do modo normal.
+Leva cerca de 1 min 30 s, quase todo em sugestões e relatório (o modelo simulado tem latência real). Nas tags, a suíte fixa o contrato síncrono; na `main`, a F2 é lida como stream e a F3 pelo ciclo `202`, status e resultado, com os mesmos valores esperados. No início da sessão ela chama `POST /admin/reset` no provider simulado, para partir do modo normal.
 
 | Variável | Padrão |
 |---|---|
@@ -325,6 +392,15 @@ Se o compose foi subido com outro nome de projeto (`-p`), informe o nome em `COM
 ```bash
 pytest tests/resilience -q     # cerca de 3 min
 pytest tests/governance -q     # cerca de 2 min 30 s
+```
+
+### Testes dos fluxos
+
+`tests/flows/` cobre o modo de execução de cada feature. Os unitários da tarefa e do stream usam portas falsas e não precisam do ambiente; os demais rodam contra o compose no ar, provocam as falhas no provider simulado e param o `provider-fake` e reiniciam o `gateway` em alguns cenários, por isso não podem rodar em paralelo com outras suítes que usem o ambiente.
+
+```bash
+pytest tests/flows/test_report_task.py tests/flows/test_suggestion_events.py -q   # sem ambiente
+pytest tests/flows -q
 ```
 
 ### Métrica de acoplamento
