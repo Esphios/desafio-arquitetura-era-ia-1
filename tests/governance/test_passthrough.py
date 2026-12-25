@@ -32,7 +32,8 @@ def test_chaves_virtuais_nao_alcancam_passthrough():
         for route in ROUTES:
             response = httpx.post(f"{GATEWAY_URL}{route}", timeout=30,
                                   headers={"Authorization": f"Bearer {setting(key)}"},
-                                  json={"model": "claude-fake-large", "max_tokens": 5,
+                                  # Modelo permitido à chave: a recusa tem de ser pela rota.
+                                  json={"model": "ticket-classification", "max_tokens": 5,
                                         "messages": [{"role": "user", "content": "oi"}]})
             if response.status_code not in (401, 403):
                 reached.append(f"{key} {route} {response.status_code}")
