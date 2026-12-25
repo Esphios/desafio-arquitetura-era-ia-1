@@ -300,10 +300,10 @@ curl -s localhost:8090/admin/calls | python3 -c 'import json,sys; d=json.load(sy
 curl -s -o /dev/null -X POST localhost:8090/admin/reset
 ```
 
-Observado (25/12/2026):
+Observado (25/12/2026; o tempo total fica em cerca de 4 s):
 
 ```text
-{"ticket_id":"TK-00042","category":"payment","priority":"high"} [200 total=3.905s]
+{"ticket_id":"TK-00042","category":"payment","priority":"high"} [200 total=4.111762s]
 openai gpt-fake-large 500
 openai gpt-fake-large 500
 anthropic claude-fake-large 200
