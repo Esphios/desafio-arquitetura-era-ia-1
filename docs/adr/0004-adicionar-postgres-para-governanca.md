@@ -28,6 +28,7 @@ Na prova de conceito (24/12/2026), o gateway ficou saudável em 25,57 s com banc
 - Chaves e gasto persistem entre reinícios.
 - Mais um serviço, uma senha e um volume para operar, com backup e atualização de versão se isto for além do ambiente local.
 - O gateway só sobe depois do banco, o que alonga a subida.
+- O gasto chega ao banco cerca de 2 s depois da resposta. Quem lê ou zera o gasto precisa considerar esse atraso: um `spend: 0` enviado antes da gravação é desfeito por ela.
 - Remover o volume (`docker compose down -v`) zera o gasto acumulado: quem opera o ambiente pode zerar o teto.
 - Trocar o valor de uma chave no `.env` mantendo o volume revoga a antiga e cria a nova na subida, e o gasto da chave trocada recomeça do zero.
 - As chaves, os valores e as rotas permitidas são decididos em [0008](0008-governar-o-gateway-com-tres-chaves-virtuais.md).

@@ -38,7 +38,8 @@ Limitações medidas, cobertas pela aplicação e pela configuração:
 - Timeout sai como `408` e erro de provider como `500`; a aplicação precisa converter para o seu contrato.
 - Não há prazo total por requisição: só por tentativa. O teto total é da aplicação.
 - `stream_timeout` vale para cada leitura do stream, não só até o primeiro trecho.
-- Há rotas pass-through (ex.: `/anthropic/v1/messages`) que a chave virtual alcança se não forem restringidas, e o proxy aceita credencial mandada pelo cliente no corpo. As duas coisas são fechadas em [0008](0008-governar-o-gateway-com-tres-chaves-virtuais.md).
+- Há rotas pass-through (ex.: `/anthropic/v1/messages`) que a chave virtual alcança se não forem restringidas, e o proxy aceita credencial mandada pelo cliente no corpo. As duas coisas são fechadas em [0008](0008-governar-o-gateway-com-tres-chaves-virtuais.md): as chaves virtuais alcançam só três rotas, e um hook recusa a credencial do cliente.
+- O orçamento é contabilizado de forma assíncrona: o proxy reserva o custo máximo antes da chamada e grava o gasto depois dela. Perto do limite, a recusa pode vir antes da hora.
 
 ## Evidência
 

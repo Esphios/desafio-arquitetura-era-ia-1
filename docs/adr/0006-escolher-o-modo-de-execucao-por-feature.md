@@ -82,7 +82,7 @@ Com o ambiente no ar:
 
 ```bash
 curl -s -X POST localhost:8090/admin/reset
-T='{"ticket_id":"TK-00042","text":"Meu pedido #481516 não chegou e já passou do prazo, urgente"}'
+T='{"ticket_id":"TK-00042","text":"Meu pedido #481516 n\u00e3o chegou e j\u00e1 passou do prazo, urgente"}'
 for rota in classification extraction; do
   curl -s -w ' [%{http_code} total=%{time_total}s]\n' -X POST localhost:8000/tickets/$rota \
     -H 'Content-Type: application/json' -d "$T"
