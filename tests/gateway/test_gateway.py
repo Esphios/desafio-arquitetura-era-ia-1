@@ -5,6 +5,7 @@ Se o projeto do compose tiver outro nome (`-p`), informe em COMPOSE_PROJECT_NAME
 import json
 import os
 import subprocess
+import time
 from pathlib import Path
 
 import httpx
@@ -80,6 +81,18 @@ def test_gateway_recusa_chamada_sem_chave():
     assert response.status_code == 401
 
 
+def wait_report(accepted):
+    """A F3 é assíncrona: espera a tarefa terminar com sucesso."""
+    assert accepted.status_code == 202, accepted.text
+    for _ in range(120):
+        status = httpx.get(f"{HELPDESK_URL}{accepted.headers['location']}", timeout=5)
+        if status.status_code == 303:
+            return
+        assert status.json()["state"] in ("pending", "running"), status.text
+        time.sleep(0.5)
+    raise AssertionError("o relatório não terminou em 60 s")
+
+
 @pytest.mark.parametrize("path, body, task, provider, model", [
     ("/tickets/classification", TICKET, "classify", "openai", "gpt-fake-large"),
     ("/tickets/reply-suggestion", TICKET, "suggest", "anthropic", "claude-fake-large"),
@@ -90,7 +103,10 @@ def test_feature_usa_o_modelo_large(path, body, task, provider, model):
     """Os simulados mini e large coincidem em F1 e F3: só o registro do provider os distingue."""
     httpx.post(f"{PROVIDER_URL}/admin/reset").raise_for_status()
     response = httpx.post(f"{HELPDESK_URL}{path}", json=body, timeout=35)
-    assert response.status_code == 200, response.text
+    if path == "/reports/topics":
+        wait_report(response)
+    else:
+        assert response.status_code == 200, response.text
     calls = httpx.get(f"{PROVIDER_URL}/admin/calls", params={"last": 100}).json()
     calls = calls["calls"] if isinstance(calls, dict) else calls
     assert calls, "nenhuma chamada chegou ao provider"

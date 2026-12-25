@@ -20,8 +20,20 @@ class Fake:
             raise self.answer
         return self.answer
 
+class FakeStream(Fake):
+    async def stream(self, task, content):
+        answer = Fake.generate(self, task, content)
+        if answer is not None:
+            yield answer
 
-async def post(path, body):
+class FakeBatch(Fake):
+    async def generate(self, task, content):
+        return Fake.generate(self, task, content)
+
+FAKES = {"suggestion_model": FakeStream, "report_model": FakeBatch}
+
+
+async def request(method, path, body=None):
     """Chama a aplicação por ASGI, sem cliente HTTP (a imagem não traz o httpx)."""
     sent = []
     payload = json.dumps(body).encode()
@@ -32,7 +44,7 @@ async def post(path, body):
     async def send(message):
         sent.append(message)
 
-    scope = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST",
+    scope = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": method,
              "scheme": "http", "path": path, "raw_path": path.encode(), "query_string": b"",
              "root_path": "", "headers": [(b"content-type", b"application/json")],
              "client": ("teste", 1), "server": ("teste", 80)}
@@ -41,15 +53,25 @@ async def post(path, body):
     except Exception:
         pass  # erro não tratado: o 500 já foi enviado antes de a exceção subir
     content = b"".join(m.get("body", b"") for m in sent[1:])
-    return sent[0]["status"], content
+    headers = {key.decode(): value.decode() for key, value in sent[0]["headers"]}
+    return sent[0]["status"], headers, content
 
 ticket = {"ticket_id": "TK-1", "text": "meu pedido"}
 day = {"start": "2026-08-01", "end": "2026-08-01"}
 
-def probe(model, path, body, answer):
-    setattr(main, model, Fake(answer))
-    status, content = asyncio.run(post(path, body))
+async def exchange(path, body):
+    status, headers, content = await request("POST", path, body)
+    if status == 202:  # F3: a falha aparece no status da tarefa
+        for _ in range(100):
+            status, _headers, content = await request("GET", headers["location"])
+            if b"pending" not in content and b"running" not in content:
+                break
+            await asyncio.sleep(0.1)
     return [status, json.loads(content) if content.startswith(b"{") else None]
+
+def probe(model, path, body, answer):
+    setattr(main, model, FAKES.get(model, Fake)(answer))
+    return asyncio.run(exchange(path, body))
 
 f1 = ("classification_model", "/tickets/classification", ticket)
 f2 = ("suggestion_model", "/tickets/reply-suggestion", ticket)
@@ -77,7 +99,11 @@ def test_erros_da_aplicacao():
     output = compose("exec", "-T", "app", "python", "-c", PROBE)
     result = json.loads(output.strip().splitlines()[-1])
     for name, (status, body) in result.items():
-        if name.endswith("_indisponivel"):
+        if name.startswith("f3"):
+            # A F3 é assíncrona: a falha da tarefa vira `failed`, com motivo em português.
+            assert status == 200 and body["state"] == "failed", f"{name}: {status} {body}"
+            assert body["reason"] and "detalhe interno" not in body["reason"], name
+        elif name.endswith("_indisponivel"):
             assert (status, body) == (503, UNAVAILABLE), name
         else:
             assert status == 502, f"{name}: {status}"

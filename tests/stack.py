@@ -2,6 +2,7 @@
 
 Se o projeto do compose tiver outro nome (`-p`), informe em COMPOSE_PROJECT_NAME.
 """
+import json
 import os
 import subprocess
 import time
@@ -88,7 +89,93 @@ def seconds_between(first, second):
             - datetime.fromisoformat(first["ts"].replace("Z", "+00:00"))).total_seconds()
 
 
+class Outcome:
+    """Desfecho de uma feature, seja qual for o modo de execução.
+
+    `status_code` é o status HTTP, exceto quando a falha chega depois dele: "error" (evento
+    `error` no stream da F2) ou "failed" (tarefa da F3).
+    """
+
+    def __init__(self, status_code, data, elapsed, **details):
+        self.status_code, self.data, self.elapsed = status_code, data, elapsed
+        self.__dict__.update(details)
+
+    def json(self):
+        return self.data
+
+    @property
+    def text(self):
+        return json.dumps(self.data, ensure_ascii=False)
+
+
+def sse_events(lines):
+    """[(evento, dados)] à medida que chegam; sem linha `event:`, o evento é "data"."""
+    event = "data"
+    for line in lines:
+        if line.startswith("event: "):
+            event = line.removeprefix("event: ")
+        elif line.startswith("data: "):
+            yield event, json.loads(line.removeprefix("data: "))
+            event = "data"
+        else:
+            assert not line, f"linha fora do formato SSE: {line!r}"
+
+
+def suggest(body=TICKET):
+    """F2 pela borda. `elapsed` vai até o primeiro trecho (ou até a recusa); `total`, até o fim."""
+    started = time.monotonic()
+    url = f"{HELPDESK_URL}/tickets/reply-suggestion"
+    with httpx.stream("POST", url, json=body, timeout=40) as response:
+        if response.status_code != 200:
+            response.read()
+            elapsed = time.monotonic() - started
+            data = response.json() if response.status_code == 503 else response.text
+            return Outcome(response.status_code, data, elapsed, total=elapsed, events=[],
+                           headers=response.headers)
+        events, first = [], None
+        for event in sse_events(response.iter_lines()):
+            first = first or time.monotonic() - started
+            events.append(event)
+        total = time.monotonic() - started
+    chunks = "".join(data["chunk"] for event, data in events if event == "data")
+    ended = events and events[-1][0] == "end"
+    return Outcome(200 if ended else "error", {"ticket_id": body["ticket_id"], "suggestion": chunks},
+                   first, total=total, events=events, headers=response.headers)
+
+
+def report(period=ONE_BATCH):
+    """F3 pela borda: pede, acompanha o status e busca o resultado."""
+    started = time.monotonic()
+    accepted = httpx.post(f"{HELPDESK_URL}/reports/topics", json=period, timeout=40)
+    accepted_after = time.monotonic() - started
+    details = {"accepted": accepted, "accepted_after": accepted_after, "progress": []}
+    if accepted.status_code != 202:
+        return Outcome(accepted.status_code, accepted.text, accepted_after, **details)
+    location = accepted.headers["location"]
+    while True:
+        status = httpx.get(f"{HELPDESK_URL}{location}", timeout=5)
+        elapsed = time.monotonic() - started
+        if status.status_code == 303:
+            result = httpx.get(f"{HELPDESK_URL}{status.headers['location']}", timeout=10)
+            return Outcome(result.status_code, result.json(), elapsed,
+                           result_location=status.headers["location"], **details)
+        assert status.status_code == 200, f"{status.status_code} {status.text}"
+        data = status.json()
+        details["progress"].append(data["progress"])
+        if data["state"] == "failed":
+            return Outcome("failed", data, elapsed, **details)
+        assert data["state"] in ("pending", "running"), data
+        assert elapsed <= 75, f"a tarefa ficou presa em {data}"
+        time.sleep(0.5)
+
+
 def call_feature(task):
+    if task == "suggest":
+        outcome = suggest()
+        return outcome, outcome.elapsed
+    if task == "topics":
+        outcome = report()
+        return outcome, outcome.elapsed
     path, body = FEATURES[task]
     started = time.monotonic()
     response = httpx.post(f"{HELPDESK_URL}{path}", json=body, timeout=40)

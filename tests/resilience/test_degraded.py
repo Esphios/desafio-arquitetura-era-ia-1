@@ -33,11 +33,14 @@ def test_dois_providers_em_timeout_viram_503():
     fail("openai", "timeout")
     fail("anthropic", "timeout")
     for task, (response, elapsed) in call_features(*ALL).items():
-        assert (response.status_code, response.json()) == (503, UNAVAILABLE), f"{task}: {response.text}"
-        # F2 e F3 ainda são síncronas: basta responder antes dos 30 s da borda.
-        limit = 15 if task in ("classify", "extract") else 29
-        assert elapsed <= limit, f"{task}: {elapsed:.1f} s"
-    # O gateway segue a cadeia de F2 e F3 depois de a aplicação desistir; reiniciar encerra
+        if task == "topics":
+            # A F3 é assíncrona: o pedido é aceito e a tarefa chega a `failed`.
+            assert response.status_code == "failed" and response.data["reason"], response.text
+            assert elapsed <= 60, f"{task}: {elapsed:.1f} s"
+        else:
+            assert (response.status_code, response.json()) == (503, UNAVAILABLE), f"{task}: {response.text}"
+            assert elapsed <= 15, f"{task}: {elapsed:.1f} s"
+    # O gateway pode seguir a cadeia depois de a aplicação desistir; reiniciar encerra
     # essas tentativas, que senão cairiam no /admin/calls do cenário seguinte.
     restart_gateway()
 
@@ -48,7 +51,10 @@ def test_dois_providers_em_erro_viram_503_com_tentativas_exatas():
     results = call_features(*ALL)
 
     for task, (response, _elapsed) in results.items():
-        assert (response.status_code, response.json()) == (503, UNAVAILABLE), f"{task}: {response.text}"
+        if task == "topics":
+            assert response.status_code == "failed" and response.data["reason"], response.text
+        else:
+            assert (response.status_code, response.json()) == (503, UNAVAILABLE), f"{task}: {response.text}"
     # 2 tentativas por destino; qualquer retry no SDK da aplicação multiplicaria estes números.
     counts = {task: len(attempts(task)) for task in ALL}
     assert counts == {"classify": 6, "suggest": 6, "topics": 6, "extract": 4}

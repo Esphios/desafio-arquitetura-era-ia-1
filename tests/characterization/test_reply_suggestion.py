@@ -13,8 +13,14 @@ CASES = json.loads((Path(__file__).parent / "expected" / "reply_suggestion.json"
 def test_reply_suggestion(client, case):
     response = client.post(ROUTE, json=case["request"])
 
+    # A F2 passou a ser streaming: os trechos concatenados são o mesmo texto de antes.
     assert response.status_code == 200
-    assert response.json() == case["response"]
+    assert response.headers["content-type"].startswith("text/event-stream")
+    events = [block.split("\n") for block in response.text.strip().split("\n\n")]
+    assert events[-1][0] == "event: end"
+    end = json.loads(events[-1][1].removeprefix("data: "))
+    chunks = [json.loads(block[0].removeprefix("data: "))["chunk"] for block in events[:-1]]
+    assert {**end, "suggestion": "".join(chunks)} == case["response"]
 
 
 def test_empty_text(client):

@@ -12,7 +12,7 @@ def tree(name):
 def test_sdk_sem_retry():
     clients = [node for path in PACKAGE.rglob("*.py")
                for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
-               if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "OpenAI"]
+               if isinstance(node, ast.Call) and getattr(node.func, "id", "") in ("OpenAI", "AsyncOpenAI")]
     assert clients
     for client in clients:
         retries = [k.value for k in client.keywords if k.arg == "max_retries"]
