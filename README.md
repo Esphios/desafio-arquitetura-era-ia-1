@@ -400,7 +400,7 @@ pytest tests/governance -q     # cerca de 2 min 30 s
 
 ```bash
 pytest tests/flows/test_report_task.py tests/flows/test_suggestion_events.py -q   # sem ambiente
-pytest tests/flows -q
+pytest tests/flows -q     # cerca de 6 min 30 s
 ```
 
 ### Métrica de acoplamento
