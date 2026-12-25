@@ -1,0 +1,10 @@
+# Só para tests/governance/test_passthrough_offline.py: rede sem internet e nenhuma porta
+# publicada, para poder rodar ao lado do ambiente que já está no ar.
+services:
+  provider-fake: {ports: !reset []}
+  edge: {ports: !reset []}
+  gateway: {ports: !reset []}
+
+networks:
+  default:
+    internal: true

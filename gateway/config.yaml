@@ -1,41 +1,145 @@
-# Capacidades lógicas que a aplicação pede. Para trocar o modelo físico de uma delas, edite
-# só a entrada abaixo (modelo, base URL, chave e preços) e reinicie só o serviço gateway.
+# Capacidades lógicas que a aplicação pede. Cada uma tem um primário (o nome da capacidade),
+# um equivalente no outro provider e, onde a saída serve, um mini. Para trocar um modelo
+# físico, edite só a entrada dele (modelo, base URL, chave e preços) e reinicie só o gateway.
 # Preços por token conforme a tabela de modelos do provider-fake.
 model_list:
+  # F1: resposta curta, com o cliente esperando.
   - model_name: ticket-classification
     litellm_params:
       model: openai/gpt-fake-large
       api_base: http://provider-fake:8090/openai/v1
       api_key: os.environ/FAKE_OPENAI_KEY
+      timeout: 4
+      stream_timeout: 4
+      max_retries: 0
       input_cost_per_token: 0.0000025
       output_cost_per_token: 0.00001
+  - model_name: ticket-classification-equivalent
+    litellm_params:
+      model: anthropic/claude-fake-large
+      api_base: http://provider-fake:8090/anthropic
+      api_key: os.environ/FAKE_ANTHROPIC_KEY
+      timeout: 4
+      stream_timeout: 4
+      max_retries: 0
+      input_cost_per_token: 0.000003
+      output_cost_per_token: 0.000015
+  - model_name: ticket-classification-mini
+    litellm_params:
+      model: openai/gpt-fake-mini
+      api_base: http://provider-fake:8090/openai/v1
+      api_key: os.environ/FAKE_OPENAI_KEY
+      timeout: 4
+      stream_timeout: 4
+      max_retries: 0
+      input_cost_per_token: 0.00000015
+      output_cost_per_token: 0.0000006
+  # F2: streaming. stream_timeout vale para cada leitura: até o primeiro trecho e entre trechos.
   - model_name: reply-suggestion
     litellm_params:
       model: anthropic/claude-fake-large
       api_base: http://provider-fake:8090/anthropic
       api_key: os.environ/FAKE_ANTHROPIC_KEY
+      timeout: 20
+      stream_timeout: 4
+      max_retries: 0
       input_cost_per_token: 0.000003
       output_cost_per_token: 0.000015
+  - model_name: reply-suggestion-equivalent
+    litellm_params:
+      model: openai/gpt-fake-large
+      api_base: http://provider-fake:8090/openai/v1
+      api_key: os.environ/FAKE_OPENAI_KEY
+      timeout: 20
+      stream_timeout: 4
+      max_retries: 0
+      input_cost_per_token: 0.0000025
+      output_cost_per_token: 0.00001
+  - model_name: reply-suggestion-mini
+    litellm_params:
+      model: anthropic/claude-fake-mini
+      api_base: http://provider-fake:8090/anthropic
+      api_key: os.environ/FAKE_ANTHROPIC_KEY
+      timeout: 20
+      stream_timeout: 4
+      max_retries: 0
+      input_cost_per_token: 0.0000008
+      output_cost_per_token: 0.000004
+  # F3: um lote leva até cerca de 10 s no large.
   - model_name: topics-report
     litellm_params:
       model: anthropic/claude-fake-large
       api_base: http://provider-fake:8090/anthropic
       api_key: os.environ/FAKE_ANTHROPIC_KEY
+      timeout: 13
+      stream_timeout: 13
+      max_retries: 0
       input_cost_per_token: 0.000003
       output_cost_per_token: 0.000015
+  - model_name: topics-report-equivalent
+    litellm_params:
+      model: openai/gpt-fake-large
+      api_base: http://provider-fake:8090/openai/v1
+      api_key: os.environ/FAKE_OPENAI_KEY
+      timeout: 13
+      stream_timeout: 13
+      max_retries: 0
+      input_cost_per_token: 0.0000025
+      output_cost_per_token: 0.00001
+  - model_name: topics-report-mini
+    litellm_params:
+      model: anthropic/claude-fake-mini
+      api_base: http://provider-fake:8090/anthropic
+      api_key: os.environ/FAKE_ANTHROPIC_KEY
+      timeout: 13
+      stream_timeout: 13
+      max_retries: 0
+      input_cost_per_token: 0.0000008
+      output_cost_per_token: 0.000004
+  # F4: sem mini, que erra pedido e produto.
   - model_name: order-extraction
     litellm_params:
       model: openai/gpt-fake-large
       api_base: http://provider-fake:8090/openai/v1
       api_key: os.environ/FAKE_OPENAI_KEY
+      timeout: 4
+      stream_timeout: 4
+      max_retries: 0
       input_cost_per_token: 0.0000025
       output_cost_per_token: 0.00001
+  - model_name: order-extraction-equivalent
+    litellm_params:
+      model: anthropic/claude-fake-large
+      api_base: http://provider-fake:8090/anthropic
+      api_key: os.environ/FAKE_ANTHROPIC_KEY
+      timeout: 4
+      stream_timeout: 4
+      max_retries: 0
+      input_cost_per_token: 0.000003
+      output_cost_per_token: 0.000015
 
 router_settings:
-  # Sem retry nesta etapa: cada requisição faz uma tentativa no provider.
-  num_retries: 0
+  # Retry só aqui (o SDK da aplicação usa zero): até 2 tentativas por destino em 429 e 5xx,
+  # com espera entre elas, e 1 em timeout. Sem cooldown, o primário é tentado a cada requisição.
+  num_retries: 1
+  retry_after: 1
+  retry_policy:
+    TimeoutErrorRetries: 0
+    RateLimitErrorRetries: 1
+    InternalServerErrorRetries: 1
   disable_cooldowns: true
+  fallbacks:
+    - ticket-classification: [ticket-classification-equivalent, ticket-classification-mini]
+    - reply-suggestion: [reply-suggestion-equivalent, reply-suggestion-mini]
+    - topics-report: [topics-report-equivalent, topics-report-mini]
+    - order-extraction: [order-extraction-equivalent]
+
+litellm_settings:
+  # Recusa credencial ou base mandada pelo cliente (gateway/guard.py).
+  callbacks: guard.credential_guard
 
 general_settings:
   master_key: os.environ/LITELLM_MASTER_KEY
   database_url: os.environ/DATABASE_URL
+  # Grava o gasto a cada segundo, para o /key/info acompanhar o orçamento.
+  proxy_batch_write_at: 1

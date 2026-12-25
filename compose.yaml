@@ -1,7 +1,9 @@
 services:
   provider-fake:
     build: ./provider-fake
-    env_file: .env
+    environment:
+      FAKE_OPENAI_KEY: ${FAKE_OPENAI_KEY}
+      FAKE_ANTHROPIC_KEY: ${FAKE_ANTHROPIC_KEY}
     ports:
       - "8090:8090"
 
@@ -39,6 +41,20 @@ services:
       FAKE_ANTHROPIC_KEY: ${FAKE_ANTHROPIC_KEY}
       LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
       GATEWAY_APP_KEY: ${GATEWAY_APP_KEY}
+      GATEWAY_BUDGET_KEY: ${GATEWAY_BUDGET_KEY}
+      GATEWAY_RPM_KEY: ${GATEWAY_RPM_KEY}
+      # Bases das rotas pass-through do proxy: as definidas aqui não saem do compose. Bedrock, Vertex
+      # e Langfuse não têm base local; quem as fecha é a restrição de rotas das chaves virtuais.
+      OPENAI_API_BASE: http://provider-fake:8090/openai/v1
+      ANTHROPIC_API_BASE: http://provider-fake:8090/anthropic
+      AZURE_API_BASE: http://127.0.0.1:9
+      COHERE_API_BASE: http://127.0.0.1:9
+      CURSOR_API_BASE: http://127.0.0.1:9
+      GEMINI_API_BASE: http://127.0.0.1:9
+      GIGACHAT_API_BASE: http://127.0.0.1:9
+      MISTRAL_API_BASE: http://127.0.0.1:9
+      OPENROUTER_API_BASE: http://127.0.0.1:9
+      TYPESAFE_API_BASE: http://127.0.0.1:9
       DATABASE_URL: postgresql://litellm:${POSTGRES_PASSWORD}@postgres:5432/litellm
       LITELLM_LOCAL_MODEL_COST_MAP: "True"
     volumes:
