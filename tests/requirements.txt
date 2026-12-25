@@ -1,2 +1,4 @@
 pytest==9.2.0
 httpx==0.28.1
+# Os testes unitários de tests/flows importam a aplicação.
+-r ../app/requirements.txt

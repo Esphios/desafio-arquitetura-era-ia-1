@@ -39,6 +39,19 @@ services:
       FAKE_ANTHROPIC_KEY: ${FAKE_ANTHROPIC_KEY}
       LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
       GATEWAY_APP_KEY: ${GATEWAY_APP_KEY}
+      GATEWAY_BUDGET_KEY: ${GATEWAY_BUDGET_KEY}
+      GATEWAY_RPM_KEY: ${GATEWAY_RPM_KEY}
+      # Bases das rotas pass-through do proxy: nenhuma aponta para fora do compose.
+      OPENAI_API_BASE: http://provider-fake:8090/openai/v1
+      ANTHROPIC_API_BASE: http://provider-fake:8090/anthropic
+      AZURE_API_BASE: http://127.0.0.1:9
+      COHERE_API_BASE: http://127.0.0.1:9
+      CURSOR_API_BASE: http://127.0.0.1:9
+      GEMINI_API_BASE: http://127.0.0.1:9
+      GIGACHAT_API_BASE: http://127.0.0.1:9
+      MISTRAL_API_BASE: http://127.0.0.1:9
+      OPENROUTER_API_BASE: http://127.0.0.1:9
+      TYPESAFE_API_BASE: http://127.0.0.1:9
       DATABASE_URL: postgresql://litellm:${POSTGRES_PASSWORD}@postgres:5432/litellm
       LITELLM_LOCAL_MODEL_COST_MAP: "True"
     volumes:

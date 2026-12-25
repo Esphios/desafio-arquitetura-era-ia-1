@@ -4,18 +4,212 @@
 
 O helpdesk de uma loja online usa IA em quatro pontos. A aplicação pede cada um por um nome lógico a um AI Gateway self-hosted (LiteLLM Proxy), com uma chave do próprio gateway. O modelo físico, o provider e as chaves dele ficam só na configuração do gateway.
 
-| Feature | Rota | Nome lógico | Modelo por trás (em `gateway/config.yaml`) | Chamadas ao modelo |
-|---|---|---|---|---|
-| F1 Classificar ticket | `POST /tickets/classification` | `ticket-classification` | `openai` / `gpt-fake-large` | 1 |
-| F2 Sugerir resposta | `POST /tickets/reply-suggestion` | `reply-suggestion` | `anthropic` / `claude-fake-large` | 1 |
-| F3 Relatório de temas | `POST /reports/topics` | `topics-report` | `anthropic` / `claude-fake-large` | 1 a cada 150 tickets, em sequência |
-| F4 Extrair dados do pedido | `POST /tickets/extraction` | `order-extraction` | `openai` / `gpt-fake-large` | 1 |
+Os nomes lógicos e os modelos por trás deles estão na [Tabela de capacidades](#tabela-de-capacidades).
 
 Serviços do compose: `edge` (nginx em `localhost:8000`, que encerra com `504` após 30 s sem resposta), `app` (FastAPI na porta interna 8080), `gateway` (`localhost:4000`), `postgres` (chaves do gateway, sem porta publicada) e `provider-fake` (provider simulado em `localhost:8090`).
 
 O único componente que chama o gateway é `adapters.gateway` (`app/helpdesk/adapters/gateway.py`). As features conhecem só as portas de `app/helpdesk/ports.py`, e `app/helpdesk/main.py` monta tudo. O plano e as medições estão em `docs/refactoring-plan.md`.
 
-Estado atual: as quatro features seguem síncronas, como na v1. Ainda não há retry, fallback nem prazos: uma falha do provider vira `500` depois de uma única tentativa, e o relatório do mês continua recebendo `504` da borda.
+Estado atual: cada feature tem o seu modo de execução (seção [Fluxos](#fluxos)): F1 e F4 síncronas, F2 em streaming e F3 assíncrona. O gateway faz retry e fallback, governa as chaves, e a aplicação tem prazo em toda chamada. Quando nenhum modelo responde, o cliente recebe um erro explícito (`503`, evento `error` na F2 já iniciada ou estado `failed` na F3), nunca `504` da borda.
+
+## Tabela de capacidades
+
+A aplicação conhece só os nomes da primeira coluna. O resto está em `gateway/config.yaml`.
+
+| Capacidade | Feature | Primário | Equivalente | Mini | Prazo por tentativa no gateway | Prazo na aplicação |
+|---|---|---|---|---|---|---|
+| `ticket-classification` | F1 `POST /tickets/classification` | `openai` / `gpt-fake-large` | `anthropic` / `claude-fake-large` | `openai` / `gpt-fake-mini` | 4 s | 13 s |
+| `reply-suggestion` | F2 `POST /tickets/reply-suggestion` | `anthropic` / `claude-fake-large` | `openai` / `gpt-fake-large` | `anthropic` / `claude-fake-mini` | 4 s por leitura (streaming) | 13 s até o primeiro trecho e, depois, 13 s por pausa |
+| `topics-report` | F3 `POST /reports/topics`, 1 chamada a cada 150 tickets | `anthropic` / `claude-fake-large` | `openai` / `gpt-fake-large` | `anthropic` / `claude-fake-mini` | 13 s | 50 s por lote e 55 s na tarefa toda |
+| `order-extraction` | F4 `POST /tickets/extraction` | `openai` / `gpt-fake-large` | `anthropic` / `claude-fake-large` | nenhum | 4 s | 13 s |
+
+Tentativas, por destino e só no gateway (o SDK da aplicação usa `max_retries=0`): até 2 em `429` e `5xx`, com espera entre elas; 1 em timeout. Não há cooldown: cada requisição volta a tentar o primário.
+
+O gateway cria três chaves virtuais na subida, limitadas às rotas de chat e de listagem de modelos (as rotas pass-through ficam fechadas):
+
+| Chave (variável) | Capacidades | Limite |
+|---|---|---|
+| Aplicação (`GATEWAY_APP_KEY`) | as quatro | orçamento de US$ 100 por mês, sem limite de requisições |
+| `demo-budget` (`GATEWAY_BUDGET_KEY`) | `ticket-classification` | orçamento de US$ 0,0002 |
+| `demo-rpm` (`GATEWAY_RPM_KEY`) | `ticket-classification` | 3 requisições por minuto |
+
+Os destinos de fallback não podem ser pedidos diretamente por chave alguma: quem os escolhe é o router do gateway.
+
+## Tabela de fallback
+
+| Feature | Primário com falha | Os dois `large` com falha | Os dois providers fora |
+|---|---|---|---|
+| F1 | equivalente | `gpt-fake-mini` (mesma saída) | `503` |
+| F2 | equivalente | `claude-fake-mini` (texto mais curto, que o atendente revisa) | `503` antes do primeiro trecho; evento `error` depois dele |
+| F3 | equivalente | `claude-fake-mini` (mesma saída) | tarefa `failed`, com o motivo |
+| F4 | equivalente | `503`, sem mini: ele erra pedido ou produto em 30,7% dos 5.000 tickets | `503` |
+
+O fallback vale até o primeiro trecho da F2: se o modelo cair no meio do texto, o stream termina com `event: error`, sem continuar com outro modelo. Depois de a aplicação desistir de uma chamada, o gateway pode seguir a cadeia até o fim, e essas tentativas ainda aparecem em `/admin/calls`; a tarefa da F3 que falhou não envia lotes novos.
+
+Limitação da F2 em streaming: se os dois `large` aceitarem a conexão e passarem dos 4 s sem entregar o primeiro trecho (modo `slow` nos dois), o gateway não chega ao mini e o cliente recebe `503` em cerca de 9 s. Com erro (`429`, `5xx`) ou sem resposta alguma (`timeout`) nos dois, o mini responde.
+
+Para ver o fallback, com o ambiente no ar:
+
+```bash
+curl -s -X POST localhost:8090/admin/reset
+curl -s -X POST localhost:8090/admin/failures -H 'Content-Type: application/json' \
+  -d '{"provider":"openai","mode":"error_500"}'
+curl -s -w ' [%{http_code} total=%{time_total}s]\n' -X POST localhost:8000/tickets/classification \
+  -H 'Content-Type: application/json' -d '{"ticket_id":"TK-00042","text":"Fui cobrado duas vezes"}'
+curl -s localhost:8090/admin/calls | python3 -c 'import json,sys; d=json.load(sys.stdin); d=d["calls"] if isinstance(d,dict) else d; [print(c["provider"], c["model"], c["status"]) for c in sorted(d, key=lambda c: c["ts"])]'
+curl -s -X POST localhost:8090/admin/reset
+```
+
+Observado (24/12/2026):
+
+```text
+{"ticket_id":"TK-00042","category":"payment","priority":"high"} [200 total=3.515856s]
+openai gpt-fake-large 500
+openai gpt-fake-large 500
+anthropic claude-fake-large 200
+```
+
+## Fluxos
+
+| Feature | Modo | Por quê | Limite pela borda |
+|---|---|---|---|
+| F1 classificar | síncrono | há alguém esperando e a resposta é curta | resposta em até 3 s no modo normal |
+| F2 sugerir | streaming SSE | o texto leva cerca de 16 s e pode ser lido aos poucos | primeiro trecho em até 1,5 s |
+| F3 relatório | Asynchronous Request-Reply | o mês são 34 chamadas, acima dos 30 s da borda | `202` em até 1 s |
+| F4 extrair | síncrono | há alguém esperando e a resposta é curta | resposta, ou `503`, em até 15 s |
+
+Com o ambiente no ar, pela borda:
+
+### F1 e F4
+
+```bash
+curl -s -X POST localhost:8000/tickets/classification -H 'Content-Type: application/json' \
+  -d '{"ticket_id":"TK-00042","text":"Meu pedido #481516 não chegou e já passou do prazo, urgente"}'
+curl -s -X POST localhost:8000/tickets/extraction -H 'Content-Type: application/json' \
+  -d '{"ticket_id":"TK-00042","text":"Meu pedido #481516 não chegou e já passou do prazo, urgente"}'
+```
+
+### F2: streaming
+
+```bash
+curl -N -X POST localhost:8000/tickets/reply-suggestion -H 'Content-Type: application/json' \
+  -d '{"ticket_id":"TK-00042","text":"Meu pedido #481516 não chegou e já passou do prazo, urgente"}'
+```
+
+A resposta é `200` com `Content-Type: text/event-stream`, um evento por trecho e um evento final:
+
+```text
+data: {"chunk": "Olá!"}
+data: ...
+event: end
+data: {"ticket_id": "TK-00042"}
+```
+
+Os eventos são separados por uma linha em branco. A aplicação só envia o `200` depois do primeiro trecho, então uma falha anterior é um `503` comum. Uma falha no meio termina o stream com `event: error` e `data: {"ticket_id": "TK-00042", "message": "A geração foi interrompida"}`, o que se reproduz com:
+
+```bash
+curl -s -X POST localhost:8090/admin/failures -H 'Content-Type: application/json' \
+  -d '{"provider":"anthropic","model":"claude-fake-large","mode":"midstream_error"}'
+curl -sN -X POST localhost:8000/tickets/reply-suggestion -H 'Content-Type: application/json' \
+  -d '{"ticket_id":"TK-00042","text":"Meu pedido #481516 não chegou e já passou do prazo, urgente"}'
+curl -s -X POST localhost:8090/admin/reset
+```
+
+### F3: pedido, status e resultado
+
+```bash
+curl -s -D- -o /dev/null -X POST localhost:8000/reports/topics -H 'Content-Type: application/json' \
+  -d '{"start":"2026-08-01","end":"2026-08-31"}' | tee /tmp/f3.txt      # 202, Location e Retry-After: 5
+ID=$(sed -n 's|^location: .*/||Ip' /tmp/f3.txt | tr -d '\r')
+curl -s -w ' [%{http_code}]\n' localhost:8000/reports/topics/status/$ID   # 200 enquanto pending, running ou failed
+curl -s -D- -o /dev/null localhost:8000/reports/topics/status/$ID          # 303 com Location quando pronto
+curl -s localhost:8000/reports/topics/$ID                                  # o relatório
+```
+
+O status responde `{"state":"running","progress":"1800/5000"}` (tickets já resumidos sobre o total) e, em `failed`, acrescenta `reason`. Identificador desconhecido, ou resultado que ainda não existe, é `404`. A tarefa roda dentro da própria aplicação, com o estado em memória: reiniciar o `app` descarta os relatórios, e um cliente que consulta um identificador antigo recebe `404`.
+
+## Métrica
+
+Os gráficos A × I ficam em `metrics/results/`, um por medição, todos feitos pelo mesmo script:
+
+| Medição | Componentes na zona de dor | Leitura |
+|---|---|---|
+| [`v1-coupled`](metrics/results/v1-coupled.svg) | `config` (D=1,00), `llm` (D=0,80), `schemas` (D=1,00) | configuração e cliente dos providers são concretos e todas as features dependem deles |
+| [`v2-decoupled`](metrics/results/v2-decoupled.svg) | `schemas` (D=1,00) | `config` e `llm` saíram; as features passaram a depender de `ports`, abstrato e estável (A=1,00, I=0,00) |
+| [`main`](metrics/results/main.svg) | `schemas` (D=1,00) | os fluxos acrescentaram `jobs`, concreto, mas com I=0,67; `ports` ganhou as portas de streaming e de tarefas (A=0,80, D=0,09) |
+
+`schemas` é a única exceção: são os tipos de dados do contrato HTTP e da tarefa, estáveis por natureza.
+
+## Troca de modelo
+
+Edite a entrada da capacidade em `gateway/config.yaml` (modelo, base URL, chave e preços) e reinicie só o `gateway`. A aplicação não é reconstruída nem reiniciada. Depois do `restart`, o gateway leva de 15 a 25 s para voltar a responder; o segundo comando espera por isso, e chamadas feitas antes recebem `503`.
+
+O exemplo troca o primário da F1 pelo mini (mantendo os preços antigos, o que basta para a demonstração) e desfaz no final com `git checkout`:
+
+```bash
+curl -s -X POST localhost:8090/admin/reset
+docker inspect -f 'app iniciado em {{.State.StartedAt}}' "$(docker compose ps -q app)"
+sed -i '0,/model: openai\/gpt-fake-large/s//model: openai\/gpt-fake-mini/' gateway/config.yaml
+docker compose restart gateway && docker compose up -d --wait --no-recreate gateway
+curl -s -w ' [%{http_code}]\n' -X POST localhost:8000/tickets/classification \
+  -H 'Content-Type: application/json' -d '{"ticket_id":"TK-00042","text":"Fui cobrado duas vezes"}'
+curl -s 'localhost:8090/admin/calls?last=1'; echo
+docker inspect -f 'app iniciado em {{.State.StartedAt}}' "$(docker compose ps -q app)"
+git checkout -- gateway/config.yaml
+docker compose restart gateway && docker compose up -d --wait --no-recreate gateway
+```
+
+Observado (24/12/2026), com o `app` iniciado no mesmo instante antes e depois:
+
+```text
+app iniciado em 2026-12-25T00:26:09.448394739Z
+{"ticket_id":"TK-00042","category":"payment","priority":"high"} [200]
+[{..., "provider":"openai","model":"gpt-fake-mini","task":"classify","status":200, ...}]
+app iniciado em 2026-12-25T00:26:09.448394739Z
+```
+
+## Roteiro de governança
+
+Recusa por orçamento e por limite de requisições, sem que a recusa chegue ao provider. Rode em bash, na raiz do repositório, com o ambiente no ar. O primeiro comando reinicia o gateway, o que zera o gasto das chaves de demonstração e a janela de um minuto: por isso o roteiro pode ser repetido.
+
+```bash
+docker compose restart gateway && docker compose up -d --wait --no-recreate gateway
+set -a; . ./.env; set +a
+curl -s -X POST localhost:8090/admin/reset
+chamar() {
+  curl -s -w ' [%{http_code}]\n' localhost:4000/chat/completions -H "Authorization: Bearer $1" \
+    -H 'Content-Type: application/json' \
+    -d '{"model":"ticket-classification","messages":[{"role":"user","content":"TASK: classify\nFui cobrado duas vezes"}]}' \
+    | cut -c1-220
+}
+contar() {
+  curl -s 'localhost:8090/admin/calls?last=1000' | python3 -c 'import json,sys; d=json.load(sys.stdin); print("chamadas no provider:", len(d["calls"] if isinstance(d,dict) else d))'
+}
+
+# Orçamento: duas passam, a terceira estoura
+chamar "$GATEWAY_BUDGET_KEY"; chamar "$GATEWAY_BUDGET_KEY"; contar
+chamar "$GATEWAY_BUDGET_KEY"; contar
+
+# Limite: três passam, a quarta é recusada
+chamar "$GATEWAY_RPM_KEY"; chamar "$GATEWAY_RPM_KEY"; chamar "$GATEWAY_RPM_KEY"; contar
+chamar "$GATEWAY_RPM_KEY"; contar
+```
+
+O `cut` só encurta as linhas. Observado (24/12/2026), igual em duas execuções seguidas (respostas aceitas e identificadores abreviados com `...`):
+
+```text
+{"id":"chatcmpl-...","model":"ticket-classification", ...
+{"id":"chatcmpl-...","model":"ticket-classification", ...
+chamadas no provider: 2
+{"error":{"message":"Budget has been exceeded! Key=demo-budget (sk-...0001) Current cost: 0.00027000000000000196, Max budget: 0.0002","type":"budget_exceeded","param":null,"code":"429"}} [429]
+chamadas no provider: 2
+{"id":"chatcmpl-...","model":"ticket-classification", ...
+{"id":"chatcmpl-...","model":"ticket-classification", ...
+{"id":"chatcmpl-...","model":"ticket-classification", ...
+chamadas no provider: 5
+{"error":{"message":"Rate limit exceeded for api_key: <hash>. Limit type: requests. Current limit: 3, Remaining: 0. Limit resets at: ..."
+chamadas no provider: 5
+```
 
 ## Diagnóstico da v1
 
@@ -164,7 +358,7 @@ docker compose up -d --build --wait
 curl -s localhost:8000/health
 ```
 
-O gateway cria a chave da aplicação ao subir, sem passo manual. Os valores do `.env.example` são falsos e servem só para o ambiente local. Para encerrar: `docker compose down -v`.
+O gateway cria as chaves virtuais ao subir, sem passo manual, e só fica `healthy` depois disso. Trocar o valor de uma chave no `.env` e rodar `docker compose up -d --wait` revoga a antiga e cria a nova, mesmo mantendo o volume (o gasto acumulado da chave trocada recomeça do zero). Os valores do `.env.example` são falsos e servem só para o ambiente local. Para encerrar: `docker compose down -v`.
 
 ### Suíte de caracterização
 
@@ -176,7 +370,7 @@ pip install -r tests/requirements.txt
 pytest tests/characterization -q
 ```
 
-Leva cerca de 1 min 30 s, quase todo em sugestões e relatório (o modelo simulado tem latência real). No início da sessão ela chama `POST /admin/reset` no provider simulado, para partir do modo normal.
+Leva cerca de 1 min 30 s, quase todo em sugestões e relatório (o modelo simulado tem latência real). Nas tags, a suíte fixa o contrato síncrono; na `main`, a F2 é lida como stream e a F3 pelo ciclo `202`, status e resultado, com os mesmos valores esperados. No início da sessão ela chama `POST /admin/reset` no provider simulado, para partir do modo normal.
 
 | Variável | Padrão |
 |---|---|
@@ -193,6 +387,24 @@ pytest tests/gateway -q
 ```
 
 Se o compose foi subido com outro nome de projeto (`-p`), informe o nome em `COMPOSE_PROJECT_NAME`. Além das variáveis da suíte de caracterização, `GATEWAY_PUBLIC_URL` (padrão `http://localhost:4000`) e `GATEWAY_APP_KEY` (padrão: o valor do `.env`).
+
+### Testes de resiliência e de governança
+
+`tests/resilience/` provoca as falhas no provider simulado e confere as tentativas em `/admin/calls`. `tests/governance/` confere chaves, recusas, rotas, reinício e troca de modelo (edita `gateway/config.yaml` e o restaura). Rodam contra o compose no ar, reiniciam o `gateway` algumas vezes e não podem rodar em paralelo entre si nem com as outras suítes.
+
+```bash
+pytest tests/resilience -q     # cerca de 3 min
+pytest tests/governance -q     # cerca de 2 min 30 s
+```
+
+### Testes dos fluxos
+
+`tests/flows/` cobre o modo de execução de cada feature. Os unitários da tarefa e do stream usam portas falsas e não precisam do ambiente; os demais rodam contra o compose no ar, provocam as falhas no provider simulado e param o `provider-fake` e reiniciam o `gateway` em alguns cenários, por isso não podem rodar em paralelo com outras suítes que usem o ambiente.
+
+```bash
+pytest tests/flows/test_report_task.py tests/flows/test_suggestion_events.py -q   # sem ambiente
+pytest tests/flows -q     # cerca de 6 min 30 s
+```
 
 ### Métrica de acoplamento
 
