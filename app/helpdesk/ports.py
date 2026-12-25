@@ -13,14 +13,6 @@ class ModelUnavailable(Exception):
 class TextModel(Protocol):
     """Capacidade de modelo já escolhida: recebe a tarefa e o conteúdo, devolve o texto."""
 
-    def generate(self, task: str, content: str) -> str | None:
-        """Levanta ModelUnavailable quando não há resposta de modelo."""
-        ...
-
-
-class AsyncTextModel(Protocol):
-    """Como TextModel, para quem faz várias chamadas ao mesmo tempo."""
-
     async def generate(self, task: str, content: str) -> str | None:
         """Levanta ModelUnavailable quando não há resposta de modelo."""
         ...

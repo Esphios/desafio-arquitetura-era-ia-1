@@ -26,7 +26,7 @@ gateway = Gateway(os.environ["GATEWAY_URL"], os.environ["GATEWAY_APP_KEY"])
 classification_model = gateway.model("ticket-classification", SHORT_DEADLINE)
 suggestion_model = gateway.streaming_model("reply-suggestion", SHORT_DEADLINE,
                                            max_tokens=MAX_OUTPUT_TOKENS)
-report_model = gateway.async_model("topics-report", BATCH_DEADLINE, max_tokens=MAX_OUTPUT_TOKENS)
+report_model = gateway.model("topics-report", BATCH_DEADLINE, max_tokens=MAX_OUTPUT_TOKENS)
 extraction_model = gateway.model("order-extraction", SHORT_DEADLINE)
 ticket_reader = JsonlTicketReader("/data/tickets.jsonl")
 report_jobs = MemoryJobs()
@@ -46,8 +46,8 @@ def health():
 
 
 @app.post("/tickets/classification")
-def classify_ticket(ticket: TicketInput) -> Classification:
-    return classification.classify(ticket, classification_model)
+async def classify_ticket(ticket: TicketInput) -> Classification:
+    return await classification.classify(ticket, classification_model)
 
 
 @app.post("/tickets/reply-suggestion")
@@ -56,8 +56,8 @@ async def suggest_reply(ticket: TicketInput) -> StreamingResponse:
 
 
 @app.post("/tickets/extraction")
-def extract_order_data(ticket: TicketInput) -> OrderData:
-    return extraction.extract(ticket, extraction_model)
+async def extract_order_data(ticket: TicketInput) -> OrderData:
+    return await extraction.extract(ticket, extraction_model)
 
 
 @app.post("/reports/topics", status_code=202)

@@ -4,7 +4,7 @@ import logging
 
 from fastapi import HTTPException
 
-from .ports import AsyncTextModel, ModelUnavailable, ReportJobs, TicketReader
+from .ports import ModelUnavailable, ReportJobs, TextModel, TicketReader
 from .schemas import PeriodInput, ReportJob, Topic, TopicsReport
 
 TICKETS_PER_CALL = 150
@@ -14,7 +14,7 @@ PARALLEL_CALLS = 34
 DEADLINE = 55
 
 
-def start(period: PeriodInput, jobs: ReportJobs, model: AsyncTextModel,
+def start(period: PeriodInput, jobs: ReportJobs, model: TextModel,
           reader: TicketReader) -> ReportJob:
     if period.start > period.end:
         raise HTTPException(status_code=422, detail="A data inicial é posterior à data final")
@@ -23,7 +23,7 @@ def start(period: PeriodInput, jobs: ReportJobs, model: AsyncTextModel,
     return job
 
 
-async def generate(job: ReportJob, model: AsyncTextModel, reader: TicketReader, *,
+async def generate(job: ReportJob, model: TextModel, reader: TicketReader, *,
                    deadline: float = DEADLINE, parallel: int = PARALLEL_CALLS) -> None:
     """Leva a tarefa a `done` ou a `failed`: nenhuma exceção a deixa em `running`."""
     limit = asyncio.timeout(deadline)
@@ -46,7 +46,7 @@ async def generate(job: ReportJob, model: AsyncTextModel, reader: TicketReader, 
         logging.getLogger("uvicorn.error").warning("relatório %s falhou: %r", job.id, cause)
 
 
-async def _build(job: ReportJob, model: AsyncTextModel, reader: TicketReader,
+async def _build(job: ReportJob, model: TextModel, reader: TicketReader,
                  parallel: int) -> TopicsReport:
     job.state = "running"
     # A leitura do arquivo sai do event loop para o status continuar respondendo.

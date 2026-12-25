@@ -15,22 +15,18 @@ from helpdesk import main, ports
 class Fake:
     def __init__(self, answer):
         self.answer = answer
-    def generate(self, task, content):
+    async def generate(self, task, content):
         if isinstance(self.answer, Exception):
             raise self.answer
         return self.answer
 
 class FakeStream(Fake):
     async def stream(self, task, content):
-        answer = Fake.generate(self, task, content)
+        answer = await Fake.generate(self, task, content)
         if answer is not None:
             yield answer
 
-class FakeBatch(Fake):
-    async def generate(self, task, content):
-        return Fake.generate(self, task, content)
-
-FAKES = {"suggestion_model": FakeStream, "report_model": FakeBatch}
+FAKES = {"suggestion_model": FakeStream}
 
 
 async def request(method, path, body=None):

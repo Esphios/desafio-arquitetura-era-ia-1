@@ -9,9 +9,9 @@ from .schemas import OrderData, TicketInput
 ORDER_FORMAT = re.compile(r"^#\d{6}$")
 
 
-def extract(ticket: TicketInput, model: TextModel) -> OrderData:
+async def extract(ticket: TicketInput, model: TextModel) -> OrderData:
     try:
-        data = json.loads(model.generate("extract", ticket.text))
+        data = json.loads(await model.generate("extract", ticket.text))
         result = OrderData(ticket_id=ticket.ticket_id, order_number=data.get("order_number"),
                            product=data.get("product"))
     except (ValueError, TypeError, AttributeError) as error:

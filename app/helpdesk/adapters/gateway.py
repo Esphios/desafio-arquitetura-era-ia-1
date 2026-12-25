@@ -2,9 +2,9 @@
 import asyncio
 from collections.abc import AsyncIterator
 
-from openai import APIError, AsyncOpenAI, OpenAI
+from openai import APIError, AsyncOpenAI
 
-from ..ports import AsyncTextModel, ModelUnavailable, StreamingTextModel, TextModel
+from ..ports import ModelUnavailable, StreamingTextModel, TextModel
 
 
 def _request(capability: str, task: str, content: str, max_tokens: int | None) -> dict:
@@ -13,25 +13,7 @@ def _request(capability: str, task: str, content: str, max_tokens: int | None) -
             **limits}
 
 
-def _text(response) -> str | None:
-    return response.choices[0].message.content if response.choices else None
-
-
 class GatewayModel(TextModel):
-    def __init__(self, client: OpenAI, capability: str, max_tokens: int | None):
-        self._client, self._capability, self._max_tokens = client, capability, max_tokens
-
-    def generate(self, task: str, content: str) -> str | None:
-        try:
-            response = self._client.chat.completions.create(
-                **_request(self._capability, task, content, self._max_tokens))
-        except APIError as error:
-            # Timeout, conexão, erro do provider e recusa por orçamento: tudo vira o mesmo erro.
-            raise ModelUnavailable(f"{self._capability}: {error}") from error
-        return _text(response)
-
-
-class GatewayAsyncModel(AsyncTextModel):
     def __init__(self, client: AsyncOpenAI, capability: str, max_tokens: int | None):
         self._client, self._capability, self._max_tokens = client, capability, max_tokens
 
@@ -40,8 +22,9 @@ class GatewayAsyncModel(AsyncTextModel):
             response = await self._client.chat.completions.create(
                 **_request(self._capability, task, content, self._max_tokens))
         except APIError as error:
+            # Timeout, conexão, erro do provider e recusa por orçamento: tudo vira o mesmo erro.
             raise ModelUnavailable(f"{self._capability}: {error}") from error
-        return _text(response)
+        return response.choices[0].message.content if response.choices else None
 
 
 class GatewayStreamingModel(StreamingTextModel):
@@ -81,20 +64,14 @@ class GatewayStreamingModel(StreamingTextModel):
 class Gateway:
     def __init__(self, url: str, api_key: str):
         # Retry é assunto do gateway: repetir também no SDK multiplicaria as tentativas.
-        self._client = OpenAI(api_key=api_key, base_url=url, max_retries=0)
-        self._async_client = AsyncOpenAI(api_key=api_key, base_url=url, max_retries=0)
+        self._client = AsyncOpenAI(api_key=api_key, base_url=url, max_retries=0)
 
     # `deadline`: segundos de espera pela resposta, incluídos retry e fallback do gateway.
     def model(self, capability: str, deadline: float, max_tokens: int | None = None) -> TextModel:
         client = self._client.with_options(timeout=deadline)
         return GatewayModel(client, capability, max_tokens)
 
-    def async_model(self, capability: str, deadline: float,
-                    max_tokens: int | None = None) -> AsyncTextModel:
-        client = self._async_client.with_options(timeout=deadline)
-        return GatewayAsyncModel(client, capability, max_tokens)
-
     def streaming_model(self, capability: str, deadline: float,
                         max_tokens: int | None = None) -> StreamingTextModel:
-        client = self._async_client.with_options(timeout=deadline)
+        client = self._client.with_options(timeout=deadline)
         return GatewayStreamingModel(client, capability, deadline, max_tokens)
