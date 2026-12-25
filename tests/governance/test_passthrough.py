@@ -23,6 +23,18 @@ def test_bases_dos_providers_nao_apontam_para_fora():
     assert not outside
 
 
+# Variável que aponta a base de cada rota para dentro do compose. Sem uma, a rota só é testada na
+# rede sem internet (test_passthrough_offline.py).
+BASES = {"anthropic": "ANTHROPIC_API_BASE", "openai": "OPENAI_API_BASE",
+         "openai_passthrough": "OPENAI_API_BASE", "gemini": "GEMINI_API_BASE",
+         "cohere": "COHERE_API_BASE", "mistral": "MISTRAL_API_BASE"}
+
+
+def test_toda_rota_testada_aqui_tem_base_local():
+    env = bases()
+    assert not [route for route in ROUTES if BASES.get(route.split("/")[1]) not in env]
+
+
 def test_chaves_virtuais_nao_alcancam_passthrough():
     # Trava: sem base interna, nenhuma chamada é feita, para nunca chegar ao endereço externo.
     test_bases_dos_providers_nao_apontam_para_fora()
