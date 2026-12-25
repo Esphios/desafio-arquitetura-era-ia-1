@@ -107,8 +107,13 @@ def test_provider_caindo_no_meio_da_execucao():
             time.sleep(0.5)
         print(f"F3 provider derrubado: failed em {time.monotonic() - started + 2:.1f} s")
         assert status["state"] == "failed" and status["reason"], status
+        # O gateway pode seguir a cadeia dos lotes que já recebeu e chegar ao mini depois de o
+        # provider voltar. Reiniciá-lo, com o provider ainda parado, descarta essas cadeias: o que
+        # chegar depois só pode ter sido enviado pela aplicação. (`restart` não sobe dependências.)
+        stack.compose("restart", "gateway")
     finally:
         stack.compose("start", "provider-fake")
         stack.compose("up", "-d", "--wait", "--no-recreate", "provider-fake")
+        stack.wait_gateway()
     time.sleep(10)
     assert stack.calls() == [], "chegaram chamadas novas depois da falha"
