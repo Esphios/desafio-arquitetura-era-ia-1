@@ -191,7 +191,8 @@ contar() {
 }
 
 # Orçamento: duas passam, a terceira estoura
-chamar "$GATEWAY_BUDGET_KEY"; chamar "$GATEWAY_BUDGET_KEY"; contar
+# (a pausa espera o gateway registrar o gasto da chamada anterior)
+chamar "$GATEWAY_BUDGET_KEY"; sleep 3; chamar "$GATEWAY_BUDGET_KEY"; sleep 3; contar
 chamar "$GATEWAY_BUDGET_KEY"; contar
 
 # Limite: três passam, a quarta é recusada
@@ -199,7 +200,9 @@ chamar "$GATEWAY_RPM_KEY"; chamar "$GATEWAY_RPM_KEY"; chamar "$GATEWAY_RPM_KEY";
 chamar "$GATEWAY_RPM_KEY"; contar
 ```
 
-O `cut` só encurta as linhas. Observado (24/12/2026), igual em duas execuções seguidas (respostas aceitas e identificadores abreviados com `...`):
+As pausas no orçamento são necessárias porque o LiteLLM contabiliza o gasto de forma assíncrona. Antes de cada chamada ele reserva o custo máximo possível, que aqui é o saldo inteiro, e só troca a reserva pelo custo real depois de responder: uma chamada colada na anterior é recusada antes da hora. O gasto também leva cerca de 2 s para chegar ao banco, e zerá-lo antes disso (`/key/update` com `spend: 0`) é desfeito pela gravação pendente.
+
+O `cut` só encurta as linhas. Observado (25/12/2026), igual em 10 execuções seguidas (respostas aceitas e identificadores abreviados com `...`):
 
 ```text
 {"id":"chatcmpl-...","model":"ticket-classification", ...
